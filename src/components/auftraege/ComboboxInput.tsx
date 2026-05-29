@@ -22,12 +22,15 @@ export default function ComboboxInput({
   onChange,
   placeholder,
   className,
+  style,
 }: {
   value: string;
   options: readonly string[];
   onChange: (next: string) => void;
   placeholder?: string;
   className?: string;
+  /** Inline style untuk input — dipakai call site untuk theming (CSS vars). */
+  style?: React.CSSProperties;
 }) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -72,6 +75,7 @@ export default function ComboboxInput({
             "flex-1 min-w-0 pr-7",
             className ?? "",
           ].join(" ")}
+          style={style}
         />
         <button
           type="button"

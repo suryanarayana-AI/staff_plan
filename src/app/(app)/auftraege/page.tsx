@@ -26,6 +26,18 @@ import {
 } from "@/lib/undoStore";
 import UndoRedoButtons from "@/components/auftraege/UndoRedoButtons";
 
+// ── Virtual scrolling constants (port webapp ProjectTable) ──────────────────────
+// Estimasi tinggi baris per density (px). Sedikit conservative supaya buffer
+// cukup; off-by-2px tidak break scroll. compact: py-1, comfortable: py-3.
+const ROW_HEIGHT_BY_DENSITY: Record<"comfortable" | "compact", number> = {
+  compact: 30,
+  comfortable: 44,
+};
+// Di bawah threshold ini render semua native (overhead virtualisasi > benefit).
+const VIRTUALIZE_THRESHOLD = 100;
+// Buffer row di atas/bawah viewport supaya scroll smooth, tidak flash.
+const VIRTUAL_BUFFER_ROWS = 8;
+
 // ── Constants ──────────────────────────────────────────────────────────────────
 
 // Kolom yang bisa di-toggle visibility (bulk select, auftragNr, datenToAsia,
@@ -167,8 +179,11 @@ export default function AuftraegePage() {
   const [filters, setFilters] = useState<AuftragFilterState>(EMPTY_AUFTRAG_FILTERS);
   const [showLateOnly,       setShowLateOnly]       = useState(false);
   const [density,            setDensity]            = useState<"comfortable" | "compact">("comfortable");
-  const [renderAll,          setRenderAll]          = useState(false);
   const [extractOpen,        setExtractOpen]        = useState(false);
+  // Virtual scrolling: track scroll position + viewport height dari container.
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [scrollTop,          setScrollTop]          = useState(0);
+  const [viewportH,          setViewportH]          = useState(600);
   const [savingId,           setSavingId]           = useState<string | null>(null);
   const [sortField,          setSortField]          = useState<string>(getDefaultSort("AUFTRAG").field);
   const [sortDir,            setSortDir]            = useState<"asc" | "desc">(getDefaultSort("AUFTRAG").dir);
@@ -290,12 +305,33 @@ export default function AuftraegePage() {
     return [...filtered].sort((a, b) => compareAuftrag(a, b, sortField, sortDir));
   }, [filtered, sortField, sortDir]);
 
-  // Render cap — batasi DOM nodes kalau dataset besar (pengganti virtual scroll
-  // yang berisiko di tabel grouped-header + sticky cols). Filter/sort tetap
-  // jalan di full `sorted`; cap hanya membatasi yang di-render.
-  const RENDER_CAP = 250;
-  const isCapped = !renderAll && sorted.length > RENDER_CAP;
-  const visibleRows = isCapped ? sorted.slice(0, RENDER_CAP) : sorted;
+  // ── Virtual scrolling (port pola webapp ProjectTable) ──────────────────────
+  // Render hanya baris di viewport + buffer kecil. Untuk dataset kecil
+  // (≤ threshold) skip virtualisasi. Pakai spacer-row approach supaya tetap
+  // <table> semantic (tidak break sticky thead / sticky kolom).
+  const rowHeight = ROW_HEIGHT_BY_DENSITY[density];
+  const virtualWindow = useMemo(() => {
+    if (sorted.length <= VIRTUALIZE_THRESHOLD) {
+      return { enabled: false, startIdx: 0, endIdx: sorted.length, topSpacer: 0, bottomSpacer: 0 };
+    }
+    const startIdx = Math.max(0, Math.floor(scrollTop / rowHeight) - VIRTUAL_BUFFER_ROWS);
+    const visibleCount = Math.ceil(viewportH / rowHeight) + VIRTUAL_BUFFER_ROWS * 2;
+    const endIdx = Math.min(sorted.length, startIdx + visibleCount);
+    return {
+      enabled: true,
+      startIdx,
+      endIdx,
+      topSpacer: startIdx * rowHeight,
+      bottomSpacer: (sorted.length - endIdx) * rowHeight,
+    };
+  }, [sorted.length, scrollTop, viewportH, rowHeight]);
+
+  // Baris yang benar-benar di-render (window). Simpan absolute index untuk
+  // zebra striping + jump-to-focus.
+  const windowedRows = useMemo(
+    () => sorted.slice(virtualWindow.startIdx, virtualWindow.endIdx),
+    [sorted, virtualWindow.startIdx, virtualWindow.endIdx],
+  );
 
   // Kolom config-driven (replika webapp) per status, di-filter hiddenCols.
   const tableCols = useMemo(
@@ -513,7 +549,32 @@ export default function AuftraegePage() {
   }, []);
 
   // Clear selection + reset render cap saat ganti tab.
-  useEffect(() => { setSelectedIds(new Set()); setRenderAll(false); }, [activeTab]);
+  useEffect(() => { setSelectedIds(new Set()); }, [activeTab]);
+
+  // Scroll + resize observer untuk virtual scrolling. Throttle scroll via rAF
+  // supaya tidak re-render > 60fps.
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    setViewportH(el.clientHeight);
+    let rafId: number | null = null;
+    function onScroll() {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        if (el) setScrollTop(el.scrollTop);
+        rafId = null;
+      });
+    }
+    function onResize() { if (el) setViewportH(el.clientHeight); }
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const ro = new ResizeObserver(onResize);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   // Persist toggle "Hanya Late".
   useEffect(() => {
@@ -585,17 +646,59 @@ export default function AuftraegePage() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  // ── Deep-link: baca ?focus=<id> & ?tab=<status> dari URL saat data sudah
+  //    dimuat → pindah tab + jump-highlight baris itu. Memungkinkan link ke
+  //    Auftrag tertentu di-share/bookmark. Dibaca dari window.location (client-
+  //    only) supaya tidak perlu Suspense boundary useSearchParams. Param
+  //    dibersihkan dari URL setelah dipakai (sekali jalan, saat sudah ada data).
+  const deepLinkApplied = useRef(false);
+  useEffect(() => {
+    if (deepLinkApplied.current || auftraege.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const focus = params.get("focus");
+    const tab = params.get("tab");
+    if (!focus && !tab) { deepLinkApplied.current = true; return; }
+
+    let targetTab: TabKey | null = null;
+    if (focus) {
+      const a = auftraege.find((x) => x.id === focus);
+      if (a) targetTab = a.status as TabKey;
+    }
+    if (!targetTab && tab && TABS.some((t) => t.key === tab)) {
+      targetTab = tab as TabKey;
+    }
+    if (targetTab) setActiveTab(targetTab);
+    if (focus) setFocusedId(focus);
+    deepLinkApplied.current = true;
+
+    // Bersihkan param dari URL (tanpa reload) supaya refresh berikutnya tidak
+    // re-trigger highlight.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("focus");
+    url.searchParams.delete("tab");
+    window.history.replaceState(null, "", url.pathname + (url.search || ""));
+  }, [auftraege]);
+
   // ── Jump & highlight: ketika focusedId di-set (dari palette), scroll ke
-  //    baris itu di tabel + clear highlight setelah 2.8 detik. rAF×2 supaya
-  //    DOM sempat re-render dengan baris baru sebelum scrollIntoView dipanggil
-  //    (mis. setelah ganti tab).
+  //    baris itu di tabel + clear highlight setelah 2.8 detik.
+  //    Untuk virtualized list, baris target mungkin belum ter-render → set
+  //    scrollTop = index × rowHeight dulu supaya masuk window, baru rAF×2 +
+  //    scrollIntoView untuk presisi (port pola webapp).
   useEffect(() => {
     if (!focusedId) return;
+    const idx = sorted.findIndex((a) => a.id === focusedId);
+    const el = scrollContainerRef.current;
+    if (idx >= 0 && el) {
+      const target = Math.max(0, idx * rowHeight - el.clientHeight / 3);
+      el.scrollTop = target;
+      setScrollTop(target); // sync agar virtual window langsung include baris
+    }
     let raf1 = 0, raf2 = 0;
     raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => {
-        const el = document.querySelector<HTMLElement>(`[data-row-id="${focusedId}"]`);
-        el?.scrollIntoView({ block: "center", behavior: "smooth" });
+        document
+          .querySelector<HTMLElement>(`[data-row-id="${focusedId}"]`)
+          ?.scrollIntoView({ block: "center", behavior: "smooth" });
       });
     });
     const t = setTimeout(() => setFocusedId(null), 2800);
@@ -604,7 +707,8 @@ export default function AuftraegePage() {
       cancelAnimationFrame(raf2);
       clearTimeout(t);
     };
-  }, [focusedId, activeTab, visibleRows]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedId, activeTab, sorted, rowHeight]);
 
   // ── Render ───────────────────────────────────────────────────────────────────
   if (loading) return (
@@ -865,7 +969,7 @@ export default function AuftraegePage() {
           Pakai border-separate + border-spacing-0 supaya per-cell border bisa
           render dengan benar (border-collapse buggy dengan rowSpan + sticky). */}
       <div className="card min-h-0 flex-1 overflow-hidden">
-        <div className="h-full overflow-auto">
+        <div ref={scrollContainerRef} className="h-full overflow-auto">
           {/* density=compact → kecilkan padding vertical semua td via arbitrary variant */}
           <table className={`w-full ${density === "compact" ? "[&_tbody_td]:!py-1" : ""}`} style={{ borderCollapse: "separate", borderSpacing: 0 }}>
             <thead className="sticky top-0 z-10" style={{ background: "var(--background)" }}>
@@ -946,7 +1050,17 @@ export default function AuftraegePage() {
               })()}
             </thead>
             <tbody>
-              {visibleRows.map((a, idx) => {
+              {/* Top spacer — tinggi = jumlah baris di atas viewport × rowHeight,
+                  supaya tinggi scroll total benar (scrollbar akurat). */}
+              {virtualWindow.enabled && virtualWindow.topSpacer > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={tableCols.length + 1} style={{ height: virtualWindow.topSpacer, padding: 0, border: 0 }} />
+                </tr>
+              )}
+              {windowedRows.map((a, localIdx) => {
+                // Absolute index di `sorted` — untuk zebra striping yang konsisten
+                // walau window bergeser.
+                const idx = virtualWindow.startIdx + localIdx;
                 const overtime    = isOvertime(a);
                 const overdateRow = isOverdate(a);
                 const missed      = isMissedDeadline(a);
@@ -1170,28 +1284,18 @@ export default function AuftraegePage() {
                   </tr>
                 );
               })}
+              {/* Bottom spacer — tinggi = jumlah baris di bawah viewport × rowHeight. */}
+              {virtualWindow.enabled && virtualWindow.bottomSpacer > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={tableCols.length + 1} style={{ height: virtualWindow.bottomSpacer, padding: 0, border: 0 }} />
+                </tr>
+              )}
             </tbody>
           </table>
 
           {filtered.length === 0 && (
             <div className="py-24 text-center text-xs italic opacity-50">
               Belum ada order di <span className="font-medium not-italic opacity-80">{TABS.find(t => t.key === activeTab)?.label}</span>.
-            </div>
-          )}
-
-          {/* Render cap notice — dataset besar, render dibatasi demi performa */}
-          {isCapped && (
-            <div className="flex items-center justify-center gap-3 py-3 text-xs border-t" style={{ borderColor: "var(--border)" }}>
-              <span className="opacity-60">
-                Menampilkan {RENDER_CAP} dari {sorted.length} (dibatasi demi performa)
-              </span>
-              <button
-                onClick={() => setRenderAll(true)}
-                className="rounded border px-2.5 py-1 font-medium text-[#f5a524] hover:bg-[#f5a524]/10 transition-colors"
-                style={{ borderColor: "var(--border)" }}
-              >
-                Tampilkan semua ({sorted.length})
-              </button>
             </div>
           )}
         </div>
@@ -1254,6 +1358,13 @@ export default function AuftraegePage() {
             const a = auftraege.find((x) => x.id === id);
             if (a) setActiveTab(a.status as TabKey);
             setFocusedId(id);
+            // Tulis ke URL supaya bisa di-share/bookmark (tanpa reload). Tandai
+            // sudah-applied agar efek deep-link tidak re-trigger dari URL ini.
+            deepLinkApplied.current = true;
+            const url = new URL(window.location.href);
+            url.searchParams.set("focus", id);
+            if (a) url.searchParams.set("tab", a.status);
+            window.history.replaceState(null, "", url.pathname + url.search);
           }}
         />
       )}
