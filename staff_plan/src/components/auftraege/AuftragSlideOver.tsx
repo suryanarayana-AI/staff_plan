@@ -1,0 +1,623 @@
+"use client";
+
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { format } from "date-fns";
+import type { Auftrag } from "@/types";
+import InfoBadge from "./InfoBadge";
+import ComboboxInput from "./ComboboxInput";
+import MultiStaffPicker from "./MultiStaffPicker";
+import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
+import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/lib/colors";
+
+// SideEditPanel + ProjectDetailFields port dari webapp/web/src/components/.
+// Pattern webapp 100%:
+//   • Slim header: "Edit Auftrag" + projectNo · name + X
+//   • Body card: "Detail Project" + tombol Edit/Save toggle
+//   • Warna Baris mini-card dengan color picker + hex input + acak unik + copy
+//   • Field groups (Project Info, Tanggal & Schedule, Order, Koordinator,
+//     Specialist, Catatan, Tanggal Selesai) di grid 1/2/3 cols responsive
+//   • Mode default = read (display value), klik Edit → form mode (all inputs)
+//   • Save = collect diff, PATCH /api/auftraege/:id once
+//   • Layout mode: auftrag (subset) | full | selesai berdasarkan status
+
+// ── Field definitions (port FIELD_GROUPS webapp) ───────────────────────────
+type FieldType = "text" | "number" | "date" | "textarea" | "readonly";
+type FieldDef = [label: string, key: keyof Auftrag, type?: FieldType];
+
+const FIELD_GROUPS: Array<{ title: string; fields: FieldDef[] }> = [
+  {
+    title: "Project Info",
+    fields: [
+      ["Auftrag No",      "auftragNr"],
+      ["Projekt ID",      "projektId"],
+      ["Nama Proyek",     "projektname"],
+      ["Ort / Lokasi",    "projektort"],
+      ["Bereichsleitung", "bereichsleitung"],
+      ["Format",          "format"],
+    ],
+  },
+  {
+    title: "Tanggal & Schedule",
+    fields: [
+      ["To Bali",       "datenToAsia",   "date"],
+      ["Send",          "datenFromAsia", "date"],
+      ["To Customer",   "datenabgabe",   "date"],
+      ["Tanggal Mulai", "tanggalMulai",  "date"],
+      ["Overdate",      "overdateNote"],
+    ],
+  },
+  {
+    title: "Order",
+    fields: [
+      ["Hours",           "hoursTotal",   "number"],
+      ["Collum",          "collum",       "number"],
+      ["Time Needed",     "timeNeeded",   "number"],
+      ["Kelebihan",       "kelebihan",    "number"],
+      ["Titelblat",       "titelblat"],
+      ["LOD",             "lod"],
+      ["Hotlink",         "hotlink"],
+      ["Overtime",        "overtimeNote"],
+      ["Post Script",     "postScript",    "textarea"],
+      ["Highlight Info",  "highlightInfo", "textarea"],
+    ],
+  },
+  {
+    title: "Koordinator",
+    fields: [
+      ["Koordinator",     "coordinator"],
+      ["Koordinator Ex",  "coordinatorManual"],
+      ["Projektleitung",  "projektleitung"],
+    ],
+  },
+  {
+    title: "Specialist",
+    fields: [
+      ["Atap",            "specialistAtap"],
+      ["Jendela / Pintu", "specialistFenster"],
+      ["Umgebung",        "specialistUmgebung"],
+      ["Tangga",          "specialistTangga"],
+      ["Stahl",           "specialistStahl"],
+      ["Pipa",            "specialistPipa"],
+      ["Lantai",          "specialistLantai"],
+    ],
+  },
+  {
+    title: "Catatan",
+    fields: [
+      ["Keterangan", "bemerkungen", "textarea"],
+      ["Ket Tambahan", "ket", "textarea"],
+    ],
+  },
+  {
+    title: "Tanggal Selesai",
+    fields: [
+      ["Tanggal Selesai", "completedAt", "date"],
+    ],
+  },
+];
+
+const ALL_FIELDS: FieldDef[] = FIELD_GROUPS.flatMap((g) => g.fields);
+
+// Auftrag layout (mode AUFTRAG) — subset field sesuai AUFTRAG_COLUMNS webapp
+const AUFTRAG_FIELD_KEYS = new Set<string>([
+  "auftragNr", "projektId", "projektname", "projektort",
+  "format", "bereichsleitung",
+  "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai",
+  "hoursTotal", "collum", "timeNeeded", "kelebihan",
+  "titelblat", "postScript", "highlightInfo",
+  "coordinator", "coordinatorManual",
+]);
+
+// Field yang exclusive Selesai mode
+const SELESAI_ONLY_KEYS = new Set<string>(["completedAt"]);
+
+export type LayoutMode = "auftrag" | "full" | "selesai";
+
+function getGroupsForLayout(mode: LayoutMode) {
+  if (mode === "auftrag") {
+    return FIELD_GROUPS
+      .map((g) => ({ ...g, fields: g.fields.filter(([, k]) => AUFTRAG_FIELD_KEYS.has(String(k))) }))
+      .filter((g) => g.fields.length > 0);
+  }
+  // full / selesai = all fields, kecuali untuk full exclude completedAt
+  const exclude = mode === "selesai" ? new Set<string>() : SELESAI_ONLY_KEYS;
+  return FIELD_GROUPS
+    .map((g) => ({ ...g, fields: g.fields.filter(([, k]) => !exclude.has(String(k))) }))
+    .filter((g) => g.fields.length > 0);
+}
+
+// Status workflow → layout mode mapping (port webapp USES_AUFTRAG_LAYOUT logic)
+function statusToLayout(status: string): LayoutMode {
+  if (status === "AUFTRAG") return "auftrag";
+  if (status === "SELESAI") return "selesai";
+  return "full";
+}
+
+// Date helpers — webapp pakai DD.MM.YYYY display, ISO untuk DB. staff_plan
+// pakai ISO datetime di DB, jadi konversi date input ↔ ISO.
+function isoToDateInput(s: string | null | undefined): string {
+  if (!s) return "";
+  try { return format(new Date(s), "yyyy-MM-dd"); } catch { return ""; }
+}
+function isoToDisplay(s: string | null | undefined): string {
+  if (!s) return "";
+  try { return format(new Date(s), "dd.MM.yyyy"); } catch { return ""; }
+}
+
+// pickUniqueColor + PROJECT_COLOR_PALETTE di-import dari @/lib/colors —
+// pakai algoritma redmean + golden-angle penuh (sama dengan webapp), bukan
+// preset 8-color minimalis. Alias di sini untuk backward compat di file.
+const pickUniqueColor = pickUniqueColorLib;
+
+// ── Sub-components ────────────────────────────────────────────────────────
+
+function SectionHeading({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="col-span-full flex items-center gap-3 mt-1 mb-1">
+      <span className="text-[10px] uppercase tracking-widest font-semibold opacity-50">
+        {children}
+      </span>
+      <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
+    </div>
+  );
+}
+
+function FieldInput({
+  field, value, confidence, onChange,
+}: {
+  field: FieldDef;
+  value: string;
+  confidence?: string;
+  onChange: (v: string) => void;
+}) {
+  const [, key, type] = field;
+  const isLow = confidence === "low";
+  const baseCls = [
+    "w-full px-2.5 py-1.5 rounded-md text-sm border outline-none transition-colors",
+    "focus:border-[#f5a524]/60 focus:ring-1 focus:ring-[#f5a524]/30",
+    isLow ? "border-amber-500/60 text-amber-700" : "",
+  ].filter(Boolean).join(" ");
+  const borderStyle: React.CSSProperties = isLow
+    ? {}
+    : { borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" };
+
+  if (type === "readonly") {
+    return (
+      <div
+        className="w-full px-2.5 py-1.5 rounded-md text-sm border opacity-80 select-text"
+        style={{ background: "var(--background)", borderColor: "var(--border)" }}
+        title="Auto-recorded oleh sistem — tidak bisa diubah manual"
+      >
+        {value || <span className="italic opacity-40">—</span>}
+      </div>
+    );
+  }
+
+  // Field "coordinator" → MultiStaffPicker (sumber Employee + prioritas jabatan
+  // Koordinator). Bukan text input mentah supaya konsisten dengan UI extract.
+  if (String(key) === "coordinator") {
+    return <MultiStaffPicker value={value} onChange={onChange} />;
+  }
+
+  // Specialist fields → ComboboxInput dengan preset options
+  const specialistOpts = SPECIALIST_OPTIONS[String(key)];
+  if (specialistOpts) {
+    return (
+      <ComboboxInput
+        value={value}
+        options={specialistOpts}
+        onChange={onChange}
+        placeholder="Pilih atau ketik manual…"
+        className={baseCls}
+      />
+    );
+  }
+
+  if (type === "textarea") {
+    return (
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={2}
+        className={baseCls + " resize-y min-h-[60px]"}
+        style={borderStyle}
+      />
+    );
+  }
+  if (type === "date") {
+    return (
+      <input
+        type="date"
+        value={isoToDateInput(value)}
+        onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : "")}
+        className={baseCls}
+        style={borderStyle}
+      />
+    );
+  }
+  return (
+    <input
+      type={type === "number" ? "number" : "text"}
+      step={type === "number" ? "any" : undefined}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={baseCls}
+      style={borderStyle}
+    />
+  );
+}
+
+function FieldDisplay({ value, confidence, type }: { value: string; confidence?: string; type?: FieldType }) {
+  const isLow = confidence === "low";
+  const empty = !value || value === "-";
+  const displayValue = type === "date" ? isoToDisplay(value) : value;
+  return (
+    <div
+      title={confidence ? `Confidence: ${confidence}` : undefined}
+      className={`text-sm py-1.5 whitespace-pre-wrap break-words ${isLow ? "text-amber-700" : ""} ${empty ? "opacity-40" : ""}`}
+    >
+      {empty ? "—" : displayValue}
+    </div>
+  );
+}
+
+// ── Main component ────────────────────────────────────────────────────────
+
+type Props = {
+  auftrag: Auftrag | null;
+  onClose: () => void;
+  onSaved: (updated: Auftrag) => void;
+  onDelete: (id: string) => void;
+};
+
+export default function AuftragSlideOver({
+  auftrag, onClose, onSaved, onDelete,
+}: Props) {
+  const [editing, setEditing] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  // Parse confidence dari JSON string
+  const confidence: Record<string, string> = useMemo(() => {
+    if (!auftrag?.confidenceJson) return {};
+    try { return JSON.parse(auftrag.confidenceJson); } catch { return {}; }
+  }, [auftrag?.confidenceJson]);
+
+  // Initial values snapshot — untuk diff PATCH & Cancel
+  const initial: Record<string, string> = useMemo(() => {
+    const o: Record<string, string> = { rowColor: auftrag?.rowColor ?? "" };
+    if (auftrag) {
+      for (const [, key] of ALL_FIELDS) {
+        const v = auftrag[key];
+        o[String(key)] = v == null ? "" : String(v);
+      }
+    }
+    return o;
+  }, [auftrag]);
+
+  const [values, setValues] = useState<Record<string, string>>(initial);
+
+  // Re-sync saat auftrag berubah (open new row, atau setelah save)
+  useEffect(() => { if (!editing) setValues(initial); }, [initial, editing]);
+
+  // Esc untuk tutup
+  useEffect(() => {
+    if (!auftrag) return;
+    const handler = (e: KeyboardEvent) => { if (e.key === "Escape" && !pending) onClose(); };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [auftrag, onClose, pending]);
+
+  // Body scroll lock
+  useEffect(() => {
+    if (!auftrag) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [auftrag]);
+
+  if (!auftrag) return null;
+
+  const layoutMode = statusToLayout(auftrag.status);
+  const groups = getGroupsForLayout(layoutMode);
+
+  function setField(key: string, val: string) {
+    setValues((v) => ({ ...v, [key]: val }));
+  }
+
+  function startEdit() { setValues(initial); setError(null); setEditing(true); }
+  function cancelEdit() { setValues(initial); setError(null); setEditing(false); }
+
+  async function copyRowColor() {
+    const hex = values.rowColor;
+    if (!hex) return;
+    try {
+      await navigator.clipboard.writeText(hex);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch { /* ignore */ }
+  }
+
+  async function randomizeColor() {
+    try {
+      const list = await (await fetch("/api/auftraege")).json();
+      const used = new Set<string>(
+        (list as Auftrag[]).map((a) => (a.rowColor || "").toUpperCase()).filter(Boolean)
+      );
+      used.delete((values.rowColor || "").toUpperCase());
+      setField("rowColor", pickUniqueColor(used));
+    } catch {
+      setError("Gagal mengambil daftar warna terpakai");
+    }
+  }
+
+  function save() {
+    if (!auftrag) return;
+    const patch: Record<string, unknown> = {};
+    for (const [, key, type] of ALL_FIELDS) {
+      const k = String(key);
+      if (values[k] === initial[k]) continue;
+      if (type === "number") {
+        const n = Number(values[k]);
+        if (Number.isNaN(n)) { setError(`Field "${k}" harus angka`); return; }
+        patch[k] = n;
+      } else {
+        patch[k] = values[k];
+      }
+    }
+    if (values.rowColor !== initial.rowColor) {
+      patch.rowColor = values.rowColor || null;
+    }
+    if (Object.keys(patch).length === 0) { setEditing(false); return; }
+
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch(`/api/auftraege/${auftrag.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) { setError(`Gagal menyimpan: HTTP ${res.status}`); return; }
+      const updated = await res.json();
+      onSaved(updated);
+      setEditing(false);
+    });
+  }
+
+  function colSpanClass(type?: FieldType): string {
+    if (type === "textarea") return "md:col-span-2 lg:col-span-3";
+    return "";
+  }
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm transition-opacity"
+        onClick={() => !pending && onClose()}
+        aria-label="Tutup panel edit"
+      />
+
+      {/* Panel slide-in dari kanan */}
+      <aside
+        className="fixed top-0 right-0 z-50 h-full w-full max-w-[700px] shadow-2xl flex flex-col animate-slide-in-right"
+        style={{ background: "var(--background)", borderLeft: "1px solid var(--border)" }}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Edit Auftrag"
+      >
+        {/* Header */}
+        <div className="shrink-0 px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: "var(--border)" }}>
+          <div className="min-w-0">
+            <div className="text-[10px] uppercase tracking-widest opacity-50">
+              Edit Auftrag
+            </div>
+            <div className="text-sm font-medium truncate">
+              <span className="font-mono opacity-70">{auftrag.auftragNr || "-"}</span>
+              <span className="mx-2 opacity-30">·</span>
+              <span>{auftrag.projektname || "-"}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Tutup (Esc)"
+            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-md opacity-60 hover:opacity-100 hover:bg-[var(--card)] transition-colors text-lg"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Content — scrollable */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-5">
+          <div className="card p-6 space-y-6">
+            {/* Header: title + action buttons */}
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <h2 className="font-medium text-base">Detail Project</h2>
+              {!editing ? (
+                <button
+                  onClick={startEdit}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-200 hover:bg-zinc-300 text-sm transition-colors"
+                >
+                  <span aria-hidden>✎</span> Edit
+                </button>
+              ) : (
+                <div className="flex gap-2">
+                  <button
+                    onClick={cancelEdit}
+                    disabled={pending}
+                    className="px-3 py-1.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-sm disabled:opacity-50 transition-colors"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    onClick={save}
+                    disabled={pending}
+                    className="px-4 py-1.5 rounded-md bg-[#f5a524] text-black text-sm font-medium hover:brightness-110 disabled:opacity-50 transition-all"
+                  >
+                    {pending ? "Menyimpan…" : "Simpan"}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Warna Baris — mini-card */}
+            <div className="rounded-md border p-3 flex items-center flex-wrap gap-3" style={{ borderColor: "var(--border)", background: "var(--background)" }}>
+              <div className="flex items-center gap-2 text-xs opacity-70 w-24 shrink-0">
+                <button
+                  type="button"
+                  onClick={copyRowColor}
+                  disabled={!values.rowColor}
+                  title={values.rowColor ? `Klik untuk salin ${values.rowColor}` : "Tidak ada warna"}
+                  className={`inline-block w-3.5 h-3.5 rounded-full border border-black/40 transition-transform ${
+                    values.rowColor ? "cursor-pointer hover:scale-125" : "cursor-default"
+                  }`}
+                  style={{ backgroundColor: values.rowColor || "transparent" }}
+                />
+                Warna baris
+              </div>
+              {editing ? (
+                <>
+                  {/* Palette grid 30 warna — quick pick. Warna terpilih bertanda ring putih. */}
+                  <div className="w-full grid grid-cols-10 gap-1.5 mb-1">
+                    {PROJECT_COLOR_PALETTE.map((c) => {
+                      const isCurrent = c.toUpperCase() === (values.rowColor || "").toUpperCase();
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setField("rowColor", c)}
+                          title={c}
+                          className={[
+                            "w-5 h-5 rounded-md border transition-transform",
+                            isCurrent
+                              ? "border-white scale-110 ring-2 ring-white/40"
+                              : "border-black/30 hover:scale-110",
+                          ].join(" ")}
+                          style={{ backgroundColor: c }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="color"
+                    value={/^#[0-9A-Fa-f]{6}$/.test(values.rowColor) ? values.rowColor : "#888888"}
+                    onChange={(e) => setField("rowColor", e.target.value.toUpperCase())}
+                    className="h-7 w-12 rounded cursor-pointer bg-transparent"
+                    style={{ border: "1px solid var(--border)" }}
+                    title="Pilih warna (custom)"
+                  />
+                  <input
+                    value={values.rowColor}
+                    onChange={(e) => setField("rowColor", e.target.value)}
+                    placeholder="#RRGGBB"
+                    className="px-2 py-1 rounded text-xs border w-28 font-mono"
+                    style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }}
+                  />
+                  <button
+                    onClick={randomizeColor}
+                    className="text-xs px-2 py-1 rounded bg-zinc-200 hover:bg-zinc-300 transition-colors"
+                    title="Acak warna unik (paling jauh dari warna terpakai)"
+                  >
+                    ↻ Acak unik
+                  </button>
+                  {values.rowColor && (
+                    <button
+                      type="button"
+                      onClick={copyRowColor}
+                      title="Salin hex ke clipboard"
+                      className="text-xs px-2 py-1 rounded bg-zinc-100 hover:bg-zinc-200 border inline-flex items-center gap-1 transition-colors"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      {copied ? <span className="text-emerald-600">✓ Tersalin</span> : <><span aria-hidden>📋</span><span>Copy</span></>}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={copyRowColor}
+                  disabled={!values.rowColor}
+                  title={values.rowColor ? "Klik untuk salin hex ke clipboard" : "Tidak ada warna"}
+                  className={`font-mono text-xs inline-flex items-center gap-1.5 transition-colors ${
+                    values.rowColor ? "opacity-70 hover:opacity-100 cursor-pointer" : "opacity-40 cursor-default"
+                  }`}
+                >
+                  <span>{values.rowColor || "—"}</span>
+                  {values.rowColor && (copied ? <span className="text-emerald-600">✓ Tersalin</span> : <span aria-hidden className="text-[10px] opacity-50">📋 klik untuk copy</span>)}
+                </button>
+              )}
+            </div>
+
+            {/* Error banner */}
+            {error && (
+              <div className="px-3 py-2 rounded bg-red-50 border border-red-200 text-xs text-red-700">
+                {error}
+              </div>
+            )}
+
+            {/* Fields grouped */}
+            <div className="space-y-5">
+              {groups.map((group) => (
+                <section key={group.title}>
+                  <SectionHeading>{group.title}</SectionHeading>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 mt-2">
+                    {group.fields.map((field) => {
+                      const [label, key, type] = field;
+                      const k = String(key);
+                      const conf = confidence[k];
+                      return (
+                        <div key={k} className={`flex flex-col gap-1 min-w-0 ${colSpanClass(type)}`}>
+                          <label className="text-[11px] uppercase tracking-wide opacity-60 flex items-center gap-1.5">
+                            {label}
+                            {conf === "low" && (
+                              <InfoBadge
+                                ariaLabel="Confidence rendah"
+                                icon={<span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400" />}
+                                content={
+                                  <>
+                                    <div className="font-semibold mb-1">Confidence rendah</div>
+                                    <div className="opacity-80">
+                                      Parser PDF tidak yakin dengan nilai field ini. Periksa
+                                      manual sebelum simpan.
+                                    </div>
+                                  </>
+                                }
+                              />
+                            )}
+                          </label>
+                          {editing ? (
+                            <FieldInput
+                              field={field}
+                              value={values[k] ?? ""}
+                              confidence={conf}
+                              onChange={(next) => setField(k, next)}
+                            />
+                          ) : (
+                            <FieldDisplay value={values[k] ?? ""} confidence={conf} type={type} />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </div>
+
+          {/* Footer aksi — di luar card, di bawah */}
+          <div className="mt-4 flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => onDelete(auftrag.id)}
+              className="ml-auto flex items-center gap-1.5 rounded-md border border-red-200 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors"
+              style={{ background: "var(--bg-elevated)" }}
+            >
+              🗑 Hapus
+            </button>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}

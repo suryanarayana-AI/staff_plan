@@ -1,0 +1,112 @@
+/**
+ * Sort configuration untuk tabel Auftraege — type-aware comparator + per-status
+ * default. Port konsep dari webapp (web/src/lib/sortConfig.ts), diadaptasi ke
+ * field staff_plan (nama Jerman) + tipe data Auftrag.
+ *
+ * Comparator type-aware:
+ *   - DATE   → parse ISO string ke timestamp (string compare salah untuk tanggal)
+ *   - NUMBER → numeric compare
+ *   - STRING → localeCompare numeric (natural sort: 61_3296_2 < 61_3296_10)
+ *
+ * Empty value (null / "" / "-") selalu di-push ke akhir, terlepas arah sort,
+ * supaya tidak ganggu scanning.
+ */
+
+import type { Auftrag } from "@/types";
+
+export type SortDir = "asc" | "desc";
+export type SortState = { field: string; dir: SortDir };
+
+const DATE_KEYS = new Set<string>([
+  "aufnahmeVon", "aufnahmeBis", "datenToAsia", "datenFromAsia",
+  "datenabgabe", "tanggalMulai", "completedAt", "piUploadedAt",
+  "createdAt", "updatedAt",
+]);
+
+const NUMBER_KEYS = new Set<string>([
+  "budgetBL", "budgetPL", "budgetDS", "budgetMMU", "budget3D", "budget2D",
+  "hoursTotal", "collum", "timeNeeded", "kelebihan",
+]);
+
+export function getColumnType(key: string): "date" | "number" | "string" {
+  if (DATE_KEYS.has(key)) return "date";
+  if (NUMBER_KEYS.has(key)) return "number";
+  return "string";
+}
+
+function isEmpty(v: unknown): boolean {
+  if (v === null || v === undefined) return true;
+  const s = String(v).trim();
+  return s === "" || s === "-";
+}
+
+/**
+ * Compare dua Auftrag berdasarkan field + arah. Empty selalu ke akhir.
+ */
+export function compareAuftrag(a: Auftrag, b: Auftrag, field: string, dir: SortDir): number {
+  const av = (a as unknown as Record<string, unknown>)[field];
+  const bv = (b as unknown as Record<string, unknown>)[field];
+
+  const aEmpty = isEmpty(av);
+  const bEmpty = isEmpty(bv);
+  if (aEmpty && bEmpty) return 0;
+  if (aEmpty) return 1;   // a kosong → akhir
+  if (bEmpty) return -1;  // b kosong → akhir
+
+  const type = getColumnType(field);
+  let cmp = 0;
+
+  if (type === "date") {
+    const da = new Date(String(av)).getTime();
+    const db = new Date(String(bv)).getTime();
+    const daBad = isNaN(da);
+    const dbBad = isNaN(db);
+    if (daBad && dbBad) cmp = 0;
+    else if (daBad) cmp = 1;
+    else if (dbBad) cmp = -1;
+    else cmp = da - db;
+  } else if (type === "number") {
+    const na = Number(av);
+    const nb = Number(bv);
+    const naBad = isNaN(na);
+    const nbBad = isNaN(nb);
+    if (naBad && nbBad) cmp = 0;
+    else if (naBad) cmp = 1;
+    else if (nbBad) cmp = -1;
+    else cmp = na - nb;
+  } else {
+    cmp = String(av).localeCompare(String(bv), "id", { sensitivity: "base", numeric: true });
+  }
+
+  return dir === "asc" ? cmp : -cmp;
+}
+
+/**
+ * Default sort per status — diterapkan saat user pindah tab.
+ *
+ * Mapping dari spec webapp (Auftrag→TO Bali, Ready→Tanggal Mulai,
+ * On Process→Send) ke field staff_plan:
+ *   - TO Bali       = datenToAsia
+ *   - Tanggal Mulai = tanggalMulai
+ *   - Send          = datenabgabe (Datenabgabe — tanggal kirim/deadline)
+ *   - Selesai       = completedAt (terbaru dulu)
+ */
+export const DEFAULT_SORT_BY_STATUS: Record<string, SortState> = {
+  AUFTRAG:          { field: "datenToAsia",  dir: "asc" },
+  PROJECT_INFO:     { field: "datenToAsia",  dir: "asc" },
+  READY:            { field: "tanggalMulai", dir: "asc" },
+  ON_PROCESS:       { field: "datenabgabe",  dir: "asc" },
+  NILAI_STAFF:      { field: "datenToAsia",  dir: "asc" },
+  SELESAI:          { field: "completedAt",  dir: "desc" },
+};
+
+export const DEFAULT_SORT_FALLBACK: SortState = { field: "datenToAsia", dir: "asc" };
+
+export function getDefaultSort(status: string): SortState {
+  return DEFAULT_SORT_BY_STATUS[status] ?? DEFAULT_SORT_FALLBACK;
+}
+
+/** localStorage key per status — sort tidak nyangkut antar tab. */
+export function sortStorageKey(status: string): string {
+  return `auftrag_sort_${status}`;
+}

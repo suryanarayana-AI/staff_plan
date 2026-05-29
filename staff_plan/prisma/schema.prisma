@@ -1,0 +1,333 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth ────────────────────────────────────
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      String   @default("STAFF")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignments   Assignment[]  @relation("CreatedBy")
+  leavesCreated LeaveRecord[] @relation("LeaveCreatedBy")
+}
+
+// ─── Core ────────────────────────────────────
+model Employee {
+  id          String    @id @default(cuid())
+  name        String
+  position    String    @default("")
+  status      String    @default("ACTIVE")
+  order       Int       @default(0)
+  startDate   DateTime?
+  careerLevel Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  assignments     Assignment[]
+  skills          EmployeeSkill[]
+  specAssignments ProjectSpecRequirement[]
+  leaves          LeaveRecord[]
+}
+
+model Project {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  location  String   @default("")
+  status    String   @default("ACTIVE")
+  color     String   @default("#3B82F6")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignments Assignment[]
+  spec        ProjectSpec?
+  auftrag     Auftrag?
+}
+
+model Assignment {
+  id          String   @id @default(cuid())
+  employeeId  String
+  projectId   String?
+  type        String   @default("PROJECT")
+  startDate   DateTime
+  endDate     DateTime
+  notes       String   @default("")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy User?    @relation("CreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId])
+  @@index([projectId])
+  @@index([startDate, endDate])
+}
+
+// ─── Leave / Izin ────────────────────────────
+model LeaveRecord {
+  id          String   @id @default(cuid())
+  employeeId  String
+  date        DateTime
+  startMinute Int      @default(480)             // minutes since 00:00 (480 = 08:00)
+  endMinute   Int      @default(1020)            // minutes since 00:00 (1020 = 17:00)
+  leaveType   String   @default("IZIN_PRIBADI")  // SAKIT | CUTI | IZIN_PRIBADI | DINAS_LUAR
+  status      String   @default("PENDING")       // PENDING | APPROVED | REJECTED
+  reason      String   @default("")
+  attachmentPath String?                         // e.g. /leave-attachments/<leaveId>/<filename>
+  attachmentName String?                         // original filename for display
+  decidedById String?
+  decidedAt   DateTime?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation("LeaveCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId])
+  @@index([date])
+  @@index([employeeId, date])
+}
+
+// ─── Specifications ──────────────────────────
+
+model Skill {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  category    String   @default("")
+  description String   @default("")
+  difficulty  Int      @default(0)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employeeSkills   EmployeeSkill[]
+  templateRoles    TemplateRole[]
+  specRequirements ProjectSpecRequirement[]
+}
+
+model EmployeeSkill {
+  id          String   @id @default(cuid())
+  employeeId  String
+  skillId     String
+  rating      Int      @default(0)
+  ratingLabel String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  skill    Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, skillId])
+  @@index([employeeId])
+  @@index([skillId])
+}
+
+model BudgetTier {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  minHours  Int
+  maxHours  Int
+  headcount Int
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  templates BudgetTemplate[]
+}
+
+model BudgetTemplate {
+  id           String   @id @default(cuid())
+  budgetTierId String
+  name         String
+  description  String   @default("")
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  budgetTier   BudgetTier    @relation(fields: [budgetTierId], references: [id], onDelete: Cascade)
+  roles        TemplateRole[]
+  projectSpecs ProjectSpec[]
+
+  @@index([budgetTierId])
+}
+
+model TemplateRole {
+  id              String   @id @default(cuid())
+  templateId      String
+  roleName        String
+  requiredSkillId String?
+  minRating       Int      @default(2)
+  order           Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  template      BudgetTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  requiredSkill Skill?         @relation(fields: [requiredSkillId], references: [id], onDelete: SetNull)
+
+  @@index([templateId])
+}
+
+model ProjectSpec {
+  id         String    @id @default(cuid())
+  projectId  String    @unique
+  templateId String
+  totalHours Int       @default(0)
+  startDate  DateTime?
+  endDate    DateTime?
+  status     String    @default("DRAFT")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  template     BudgetTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  requirements ProjectSpecRequirement[]
+
+  @@index([projectId])
+  @@index([templateId])
+}
+
+model ProjectSpecRequirement {
+  id                 String   @id @default(cuid())
+  projectSpecId      String
+  skillId            String
+  roleName           String   @default("")
+  minRating          Int      @default(2)
+  assignedEmployeeId String?
+  hours              Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  projectSpec      ProjectSpec @relation(fields: [projectSpecId], references: [id], onDelete: Cascade)
+  skill            Skill       @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  assignedEmployee Employee?   @relation(fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+
+  @@index([projectSpecId])
+  @@index([skillId])
+  @@index([assignedEmployeeId])
+}
+
+// ─── Aufträge (Orders) ───────────────────────
+
+model Auftrag {
+  id                String   @id @default(cuid())
+  auftragNr         String   @unique
+  projektId         String   @default("")
+  projektort        String   @default("")
+  projektname       String   @default("")
+  adresse           String   @default("")
+  bereichsleitung   String   @default("")
+  projektleitung    String   @default("")
+  prioritaet        String   @default("normal")
+  projekttyp        String   @default("Standardprojekt")
+  schwierigkeitsgrad String  @default("mittel")
+  messverfahren     String   @default("")
+  cadSystem         String   @default("")
+  aufnahmeVon       DateTime?
+  aufnahmeBis       DateTime?
+  datenToAsia       DateTime?
+  datenFromAsia     DateTime?
+  datenabgabe       DateTime?
+  budgetBL          Int      @default(0)
+  budgetPL          Int      @default(0)
+  budgetDS          Int      @default(0)
+  budgetMMU         Int      @default(0)
+  budget3D          Int      @default(0)
+  budget2D          Int      @default(0)
+  coordinator       String   @default("")
+  format            String   @default("")
+  lod               String   @default("")
+  hoursTotal        Int      @default(0)
+  collum            Int      @default(0)
+  timeNeeded        Int      @default(0)
+  kelebihan         Int      @default(0)
+  bemerkungen       String   @default("")
+  fixpunkte         String   @default("")
+  scanning          String   @default("")
+  farbmodus         String   @default("")
+  besprechungMMU    String   @default("")
+  besprechungACS    String   @default("")
+  titelblat         String   @default("")
+  hotlink           String   @default("")
+  video             Boolean  @default(false)
+  tanggalMulai      DateTime?
+  specialistAtap    String   @default("")
+  specialistFenster String   @default("")
+  specialistUmgebung String  @default("")
+  specialistTangga  String   @default("")
+  specialistStahl   String   @default("")
+  specialistPipa    String   @default("")
+  specialistLantai  String   @default("")
+  // ── Highlights / manual notes (port dari webapp) ──
+  highlightInfo     String   @default("")
+  postScript        String   @default("")
+  overtimeNote      String   @default("")
+  overdateNote      String   @default("")
+  // Field tambahan port dari webapp Project model:
+  //  - docType:           "auftrag" | "project_info" — diskriminator dokumen
+  //  - sourceFilename:    nama file PDF asli sumber data
+  //  - rowColor:          warna highlight baris (hex / null) — visual flagging
+  //  - coordinatorManual: override manual nama coordinator
+  //  - ket:               keterangan tambahan (terpisah dari bemerkungen utama)
+  docType           String   @default("auftrag")
+  sourceFilename    String?
+  rowColor          String?
+  coordinatorManual String   @default("")
+  ket               String   @default("")
+  // Confidence per-field hasil parse PDF (JSON serialized)
+  // Format: {"projektname":"high","hoursTotal":"low",...}
+  confidenceJson    String   @default("{}")
+  // Auto-set saat status = SELESAI. Auto-cleared kalau pindah keluar.
+  completedAt       DateTime?
+  auftragPdfPath     String?
+  projectInfoPdfPath String?
+  piUploadedAt       DateTime?
+  status            String   @default("NEW")
+  linkedProjectId   String?  @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  linkedProject Project? @relation(fields: [linkedProjectId], references: [id], onDelete: SetNull)
+
+  @@index([auftragNr])
+  @@index([status])
+}
+
+// ─── Career Levels ───────────────────────────
+
+model CareerLevel {
+  id               String @id @default(cuid())
+  level            Int    @unique
+  jabatan          String
+  code             String @default("")
+  status           String @default("")
+  minProjects      Int    @default(0)
+  minMonths        Int    @default(0)
+  projectUsage     String @default("")
+  description      String @default("")
+  order            Int    @default(0)
+}
+
+// ─── Specialist Guide (Project Type Requirements) ──
+
+model ProjectTypeRequirement {
+  id              String @id @default(cuid())
+  jenisProject    String
+  detail          String
+  specialist      String
+  minRating       Int    @default(2)
+  maxRating       Int    @default(5)
+  order           Int    @default(0)
+}

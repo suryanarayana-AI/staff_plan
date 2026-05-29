@@ -1,0 +1,872 @@
+"use client";
+
+/**
+ * Unified Extract PDF modal — port konsep webapp ExtractPDFModal ke staff_plan.
+ *
+ * Flow:
+ *   • 1 tombol "Extract PDF" → modal ini
+ *   • Drop / pilih BANYAK file PDF sekaligus
+ *   • Tiap file: auto-parse via /api/auftraege/extract-pdf, lalu user pilih
+ *     docType (Auftrag / Project Info) per file + edit field penting
+ *   • Bulk save: tiap file di-route sesuai docType ke POST /api/auftraege
+ *     (upsert:true → timpa kalau auftragNr sudah ada, preserve user edits;
+ *     inheritance koordinator/warna + auto-archive ditangani server)
+ *
+ * Catatan: PI di-save dengan status PROJECT_INFO → server auto-archive Auftrag
+ * induk (projektId sama) + inherit warna/koordinator. Konsisten dengan model
+ * staff_plan (1 row per auftragNr, status = stage workflow).
+ */
+
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { format } from "date-fns";
+import ComboboxInput from "./ComboboxInput";
+import MultiStaffPicker from "./MultiStaffPicker";
+import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
+import { pickUniqueColor, PROJECT_COLOR_PALETTE } from "@/lib/colors";
+
+type Extracted = Record<string, unknown>;
+
+type Entry = {
+  id: string;
+  file: File;
+  docType: "auftrag" | "project_info";
+  state: "parsing" | "done" | "error";
+  data?: Extracted;
+  error?: string;
+  /** Warna baris yang dialokasikan untuk file ini. */
+  rowColor?: string;
+  /** Kalau warna di-inherit dari project dengan projektId sama, simpan asalnya. */
+  colorInheritedFrom?: string;
+  /** Kalau koordinator di-inherit dari Auftrag matching, simpan info source-nya. */
+  koordinatorInheritedFrom?: { projektId: string; status: string; docType: string };
+};
+
+/** Info project existing di DB dengan projectNo/auftragNr sama — dipakai untuk
+ *  badge "AKAN DITIMPA" (duplikat real) + lookup koord & warna inheritance. */
+type DuplicateInfo = {
+  docType: string;
+  status: string;
+  projektname: string;
+  coordinator: string;
+  projektId: string;
+  rowColor: string | null;
+};
+
+type FieldDef = { key: string; label: string; type: "text" | "number" | "date" | "combobox"; options?: readonly string[] };
+
+const CORE_FIELDS: FieldDef[] = [
+  { key: "auftragNr",       label: "Auftrag No",  type: "text" },
+  { key: "projektname",     label: "Nama Proyek", type: "text" },
+  { key: "projektort",      label: "Ort",         type: "text" },
+  { key: "bereichsleitung", label: "Bereichs",    type: "text" },
+  { key: "coordinator",     label: "Koordinator", type: "text" },
+  { key: "format",          label: "Format",      type: "text" },
+  { key: "lod",             label: "LOD",         type: "text" },
+  { key: "datenToAsia",     label: "To Bali",     type: "date" },
+  { key: "datenFromAsia",   label: "From Bali",   type: "date" },
+  { key: "datenabgabe",     label: "To Customer", type: "date" },
+  { key: "tanggalMulai",    label: "Tgl Mulai",   type: "date" },
+  { key: "hoursTotal",      label: "Hours",       type: "number" },
+  { key: "collum",          label: "Collum",      type: "number" },
+  { key: "timeNeeded",      label: "Time Needed", type: "number" },
+  { key: "kelebihan",       label: "Kelebihan",   type: "number" },
+  { key: "titelblat",       label: "Titelblat",   type: "text" },
+];
+const SPEC_FIELDS: FieldDef[] = [
+  { key: "specialistAtap",     label: "Atap",         type: "combobox", options: SPECIALIST_OPTIONS.specialistAtap },
+  { key: "specialistFenster",  label: "Jendela/Pintu",type: "combobox", options: SPECIALIST_OPTIONS.specialistFenster },
+  { key: "specialistUmgebung", label: "Umgebung",     type: "combobox", options: SPECIALIST_OPTIONS.specialistUmgebung },
+  { key: "specialistTangga",   label: "Tangga",       type: "combobox", options: SPECIALIST_OPTIONS.specialistTangga },
+  { key: "specialistStahl",    label: "Stahl",        type: "combobox", options: SPECIALIST_OPTIONS.specialistStahl },
+  { key: "specialistPipa",     label: "Pipa",         type: "combobox", options: SPECIALIST_OPTIONS.specialistPipa },
+  { key: "specialistLantai",   label: "Lantai",       type: "combobox", options: SPECIALIST_OPTIONS.specialistLantai },
+];
+
+function toInputDate(v: unknown): string {
+  if (!v || typeof v !== "string") return "";
+  try { return format(new Date(v), "yyyy-MM-dd"); } catch { return ""; }
+}
+
+type SkippedItem = { filename: string; auftragNr: string; reason: string };
+type SaveSummary = {
+  created: number;
+  updated: number;
+  deleted: number;
+  failed: number;
+  skipped: SkippedItem[];
+  warnings: string[];
+};
+
+export default function ExtractModal({
+  open, onClose, onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved: (summary: SaveSummary) => void;
+}) {
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  // ── State alokasi warna lintas-batch (port webapp ExtractPDFModal) ─────────
+  // Warna hex (uppercase) yang sudah dipakai project lain di DB + warna yang
+  // sudah dialokasikan ke entry lain dalam batch ini. Pickup `pickUniqueColor`
+  // pakai set ini supaya generated color benar-benar unik.
+  const usedColorsRef = useRef<Set<string>>(new Set());
+  // projektId → rowColor — supaya 2 file di batch yang sama dengan projektId
+  // sama otomatis dapat warna yang sama (warna = identitas project lintas-doc).
+  const projectColorMapRef = useRef<Map<string, string>>(new Map());
+
+  // Daftar project existing di DB: auftragNr → info. Dipakai untuk:
+  //   - Badge "⚠ AKAN DITIMPA" (real duplikat: auftragNr+docType sama)
+  //   - Inherit koordinator otomatis saat PI baru disimpan untuk projektId
+  //     yang sudah punya Auftrag berkoordinator.
+  const [existingByNr, setExistingByNr] = useState<Map<string, DuplicateInfo>>(new Map());
+  // projektId → DuplicateInfo (pertama yang ditemukan dengan koord valid) —
+  // untuk inherit koord saat parsing PI baru.
+  const [existingByProjektId, setExistingByProjektId] = useState<Map<string, DuplicateInfo>>(new Map());
+
+  // ── Pre-fetch: warna terpakai + daftar Auftrag existing untuk duplicate
+  //    detection + inheritance. cache:"no-store" supaya tidak menampilkan
+  //    "AKAN DITIMPA" / inherit data yang sudah basi.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/auftraege", { cache: "no-store" });
+        if (!r.ok || cancelled) return;
+        const arr = (await r.json()) as Array<{
+          auftragNr: string; docType: string; status: string;
+          projektname: string; coordinator: string; projektId: string; rowColor: string | null;
+        }>;
+        if (cancelled) return;
+        const used = new Set<string>();
+        const byNr = new Map<string, DuplicateInfo>();
+        const byPid = new Map<string, DuplicateInfo>();
+        for (const a of arr) {
+          if (a.rowColor) used.add(a.rowColor.toUpperCase());
+          const info: DuplicateInfo = {
+            docType: a.docType ?? "auftrag",
+            status: a.status,
+            projektname: a.projektname ?? "",
+            coordinator: a.coordinator ?? "",
+            projektId: a.projektId ?? "",
+            rowColor: a.rowColor,
+          };
+          if (a.auftragNr) byNr.set(a.auftragNr, info);
+          if (a.projektId) {
+            const prev = byPid.get(a.projektId);
+            const prevHasKoord = !!(prev?.coordinator && prev.coordinator !== "");
+            const curHasKoord = !!(info.coordinator && info.coordinator !== "");
+            if (!prev || (curHasKoord && !prevHasKoord)) byPid.set(a.projektId, info);
+          }
+        }
+        usedColorsRef.current = used;
+        setExistingByNr(byNr);
+        setExistingByProjektId(byPid);
+      } catch { /* biarkan kosong */ }
+    })();
+    return () => { cancelled = true; };
+  }, [open]);
+
+  // Alokasi 1 warna unik baru — tandai dipakai supaya pemanggil berikutnya
+  // tidak dapat warna sama.
+  const allocateColor = useCallback((): string => {
+    const c = pickUniqueColor(usedColorsRef.current);
+    usedColorsRef.current.add(c.toUpperCase());
+    return c;
+  }, []);
+
+  const releaseColor = useCallback((c: string | null | undefined): void => {
+    if (c) usedColorsRef.current.delete(c.toUpperCase());
+  }, []);
+
+  /**
+   * Tentukan rowColor untuk parsed PDF:
+   *   1. Kalau projektId sudah ada di DB ATAU sudah dialokasikan untuk sibling
+   *      di batch yang sama → inherit warnanya (identitas project konsisten).
+   *   2. Kalau tidak ada match → allocate warna unik baru + catat ke map.
+   *
+   * Return { color, inheritedFrom } — inheritedFrom dipakai untuk badge UI.
+   */
+  const resolveColor = useCallback((projektId: string): { color: string; inheritedFrom?: string } => {
+    const key = (projektId ?? "").trim();
+    if (key) {
+      // 1) Sibling sebatch dengan projektId sama.
+      const fromBatch = projectColorMapRef.current.get(key);
+      if (fromBatch) return { color: fromBatch, inheritedFrom: key };
+      // 2) Project existing di DB dengan projektId sama (warna existing).
+      const fromDb = existingByProjektId.get(key);
+      if (fromDb?.rowColor) {
+        projectColorMapRef.current.set(key, fromDb.rowColor);
+        return { color: fromDb.rowColor, inheritedFrom: key };
+      }
+    }
+    // 3) Allocate warna unik baru + catat ke map batch.
+    const color = allocateColor();
+    if (key) projectColorMapRef.current.set(key, color);
+    return { color };
+  }, [allocateColor, existingByProjektId]);
+  // Laporan hasil simpan terakhir — ditampilkan di modal sampai user tutup
+  // (kalau ada warnings/skipped/error, modal sengaja TIDAK auto-close).
+  const [savedReport, setSavedReport] = useState<{
+    created: number; updated: number; deleted: number;
+    warnings: string[]; skipped: SkippedItem[]; error?: string;
+  } | null>(null);
+  // Color picker popover yang sedang terbuka (per-entry id).
+  const [pickerOpenId, setPickerOpenId] = useState<string | null>(null);
+  // Entry id yang sedang "Lookup" koordinator (untuk spinner pada tombol).
+  const [lookupBusyId, setLookupBusyId] = useState<string | null>(null);
+
+  const parseFile = useCallback(async (entry: Entry) => {
+    try {
+      const fd = new FormData();
+      fd.append("file", entry.file);
+      const res = await fetch("/api/auftraege/extract-pdf", { method: "POST", body: fd });
+      if (!res.ok) {
+        let msg = "Extract gagal";
+        try { const p = await res.json(); msg = p.error || msg; } catch { /**/ }
+        throw new Error(msg);
+      }
+      const { extracted } = await res.json();
+      const cleaned = Object.fromEntries(
+        Object.entries(extracted as Extracted).filter(([k]) => !k.startsWith("_")),
+      );
+
+      // Resolve warna baris untuk file ini. Kalau projektId di-parse → coba
+      // inherit dari sibling sebatch / project DB; kalau tidak → allocate unik.
+      const projektId = String(cleaned.projektId ?? "");
+      const { color, inheritedFrom } = resolveColor(projektId);
+
+      // Inheritance koord: kalau file ini PI (default docType auftrag, tapi user
+      // bisa toggle) dan ada Auftrag DB dengan projektId sama yang berkoord,
+      // simpan info source-nya untuk badge. Pewarisan nilai sebenarnya juga di
+      // server (bulk route), tapi badge UI memberi tahu user up-front.
+      let koordinatorInheritedFrom: Entry["koordinatorInheritedFrom"];
+      const dbSibling = projektId ? existingByProjektId.get(projektId) : undefined;
+      if (dbSibling && dbSibling.coordinator && dbSibling.coordinator !== "") {
+        if (!cleaned.coordinator || cleaned.coordinator === "" || cleaned.coordinator === "-") {
+          cleaned.coordinator = dbSibling.coordinator;
+          koordinatorInheritedFrom = {
+            projektId,
+            status: dbSibling.status,
+            docType: dbSibling.docType,
+          };
+        }
+      }
+
+      setEntries((prev) =>
+        prev.map((e) =>
+          e.id === entry.id
+            ? { ...e, state: "done", data: cleaned, rowColor: color, colorInheritedFrom: inheritedFrom, koordinatorInheritedFrom }
+            : e,
+        ),
+      );
+    } catch (err) {
+      setEntries((prev) => prev.map((e) => e.id === entry.id ? { ...e, state: "error", error: (err as Error).message } : e));
+    }
+  }, [resolveColor, existingByProjektId]);
+
+  const addFiles = useCallback((files: FileList | File[]) => {
+    const pdfs = Array.from(files).filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+    const newEntries: Entry[] = pdfs.map((file) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      file,
+      docType: "auftrag",
+      state: "parsing",
+    }));
+    setEntries((prev) => [...prev, ...newEntries]);
+    for (const e of newEntries) void parseFile(e);
+  }, [parseFile]);
+
+  function updateField(id: string, key: string, value: unknown) {
+    setEntries((prev) => prev.map((e) => e.id === id ? { ...e, data: { ...e.data, [key]: value } } : e));
+  }
+  function setDocType(id: string, docType: Entry["docType"]) {
+    setEntries((prev) => prev.map((e) => e.id === id ? { ...e, docType } : e));
+  }
+  function removeEntry(id: string) {
+    setEntries((prev) => {
+      const target = prev.find((e) => e.id === id);
+      // Lepas warna supaya bisa di-reuse oleh allocate berikutnya.
+      releaseColor(target?.rowColor ?? null);
+      return prev.filter((e) => e.id !== id);
+    });
+  }
+
+  /** Ubah warna baris untuk entry tertentu (dari ColorPickerPopover). */
+  function changeColor(id: string, newColor: string) {
+    setEntries((prev) =>
+      prev.map((e) => {
+        if (e.id !== id) return e;
+        releaseColor(e.rowColor);
+        usedColorsRef.current.add(newColor.toUpperCase());
+        // Sinkronkan ke batch map juga (kalau punya projektId).
+        const pid = String(e.data?.projektId ?? "").trim();
+        if (pid) projectColorMapRef.current.set(pid, newColor);
+        return { ...e, rowColor: newColor, colorInheritedFrom: undefined };
+      }),
+    );
+  }
+
+  /** Acak ulang warna unik untuk entry — sambil tetap menghindari warna lain. */
+  function regenerateColor(id: string) {
+    setEntries((prev) =>
+      prev.map((e) => {
+        if (e.id !== id) return e;
+        releaseColor(e.rowColor);
+        const next = pickUniqueColor(usedColorsRef.current);
+        usedColorsRef.current.add(next.toUpperCase());
+        const pid = String(e.data?.projektId ?? "").trim();
+        if (pid) projectColorMapRef.current.set(pid, next);
+        return { ...e, rowColor: next, colorInheritedFrom: undefined };
+      }),
+    );
+  }
+  function toggleExpand(id: string) {
+    setExpanded((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  }
+
+  function handleClose() {
+    if (saving) return;
+    setSavedReport(null);
+    setEntries([]);
+    setExpanded(new Set());
+    onClose();
+  }
+
+  const doneEntries = entries.filter((e) => e.state === "done" && e.data);
+  const parsingCount = entries.filter((e) => e.state === "parsing").length;
+
+  /** Set warna terpakai (DB + entry lain) yang harus di-disable di picker entry
+   *  tertentu — minus warna milik entry ini sendiri supaya tetap aktif sebagai
+   *  pilihan saat ini. */
+  function disabledColorsFor(entryId: string): Set<string> {
+    const out = new Set(usedColorsRef.current);
+    const me = entries.find((e) => e.id === entryId)?.rowColor?.toUpperCase();
+    if (me) out.delete(me);
+    return out;
+  }
+
+  /** Lookup koordinator by hours via /api/coordinator → set ke field. */
+  async function handleLookupKoord(entryId: string) {
+    const e = entries.find((x) => x.id === entryId);
+    if (!e?.data) return;
+    const hoursRaw = e.data.hoursTotal;
+    const hours = typeof hoursRaw === "number" ? hoursRaw : Number(hoursRaw) || 0;
+    setLookupBusyId(entryId);
+    try {
+      const res = await fetch("/api/coordinator", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hours }),
+      });
+      if (res.ok) {
+        const j = await res.json();
+        if (typeof j.coordinator === "string") {
+          updateField(entryId, "coordinator", j.coordinator);
+        }
+      }
+    } catch { /* ignore */ }
+    finally { setLookupBusyId(null); }
+  }
+
+  /** Apakah field di entry ini ditandai low-confidence oleh parser. */
+  function isLowConfidence(data: Extracted | undefined, key: string): boolean {
+    const conf = (data as Record<string, unknown>)?.confidence as Record<string, string> | undefined;
+    return conf?.[key] === "low";
+  }
+
+  async function saveAll() {
+    if (!doneEntries.length) return;
+    setSaving(true);
+    setSavedReport(null);
+
+    // Susun items untuk endpoint bulk — port pola webapp /api/projects/bulk.
+    // Sertakan rowColor yang sudah dialokasikan / di-pick user supaya warna
+    // baris konsisten dengan UI extract.
+    const items = doneEntries.map((e) => {
+      const d = e.data!;
+      const status = e.docType === "project_info" ? "PROJECT_INFO" : "AUFTRAG";
+      return {
+        filename: e.file.name,
+        data: {
+          ...d,
+          docType: e.docType,
+          status,
+          // Biarkan auftragNr kosong kalau memang gagal di-parse — server akan
+          // tolak (skipped) dengan alasan jelas, BUKAN auto-isi sembarang ID.
+          auftragNr: (d.auftragNr as string) || "",
+          rowColor: e.rowColor ?? null,
+        },
+      };
+    });
+
+    type BulkResp = {
+      ok: boolean;
+      error?: string;
+      created?: number;
+      updated?: number;
+      deleted?: number;
+      skipped?: SkippedItem[];
+      warnings?: string[];
+      savedRows?: { id: string; auftragNr: string; kind: "create" | "update" }[];
+    };
+
+    let resp: BulkResp = { ok: false };
+    try {
+      const r = await fetch("/api/auftraege/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      resp = (await r.json()) as BulkResp;
+    } catch (err) {
+      resp = { ok: false, error: (err as Error).message };
+    }
+
+    const created = resp.created ?? 0;
+    const updated = resp.updated ?? 0;
+    const deleted = resp.deleted ?? 0;
+    const skipped = resp.skipped ?? [];
+    const warnings = resp.warnings ?? [];
+
+    // PDF storage best-effort, hanya untuk baris yang berhasil disimpan.
+    // Map by auftragNr → entry file. Failed di sini tidak dihitung sebagai
+    // gagal-simpan-data (data sudah aman; PDF hanyalah lampiran).
+    if (resp.ok && resp.savedRows) {
+      const byNr = new Map<string, File>();
+      for (const e of doneEntries) {
+        const nr = (e.data?.auftragNr as string) || "";
+        if (nr) byNr.set(nr, e.file);
+      }
+      for (const row of resp.savedRows) {
+        const file = byNr.get(row.auftragNr);
+        if (!file) continue;
+        try {
+          const pfd = new FormData(); pfd.append("file", file);
+          await fetch(`/api/auftraege/${row.id}/store-auftrag-pdf`, { method: "POST", body: pfd });
+        } catch { /* ignore */ }
+      }
+    }
+
+    setSaving(false);
+
+    // Failed = item yang batal sama sekali (untuk backward compat onSaved):
+    // - Total request gagal (resp.ok false) → semua doneEntries dianggap failed.
+    // - Selain itu, item yang ter-skip dianggap "tidak tersimpan" (failed).
+    const failed = !resp.ok
+      ? doneEntries.length - created - updated
+      : skipped.length;
+
+    const summary: SaveSummary = { created, updated, deleted, failed, skipped, warnings };
+
+    // Selalu publish summary ke parent (untuk refresh data + banner ringkas).
+    onSaved(summary);
+
+    // Sukses bersih (tidak ada warning / skip / error) → modal otomatis tutup
+    // dengan membersihkan entries. Kalau ada issue, biarkan modal terbuka +
+    // tampilkan laporan supaya user bisa membaca.
+    const clean = resp.ok && warnings.length === 0 && skipped.length === 0;
+    if (clean) {
+      setEntries([]);
+      setExpanded(new Set());
+      // Tutup modal otomatis setelah jeda singkat — biar user sempat lihat
+      // tombol "Menyimpan…" hilang. Banner ringkas muncul dari parent (onSaved).
+      setTimeout(() => { handleClose(); }, 800);
+    } else {
+      setSavedReport({ created, updated, deleted, warnings, skipped, error: resp.error });
+    }
+  }
+
+  if (!open) return null;
+
+  return (
+    <>
+      <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
+      <div className="fixed left-1/2 top-[8vh] z-50 w-full max-w-3xl -translate-x-1/2 px-4" role="dialog" aria-label="Extract PDF">
+        <div className="rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[84vh]" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+          {/* Header */}
+          <div className="flex items-center justify-between px-5 py-3 border-b shrink-0" style={{ borderColor: "var(--border)" }}>
+            <div>
+              <h2 className="text-sm font-semibold">Extract PDF</h2>
+              <p className="text-[11px] opacity-60">Upload banyak PDF — pilih tipe (Auftrag / Project Info) per file</p>
+            </div>
+            <button onClick={handleClose} className="opacity-50 hover:opacity-100">✕</button>
+          </div>
+
+          {/* Body */}
+          <div className="overflow-y-auto px-5 py-4 space-y-3">
+            {/* Dropzone */}
+            <div
+              onDragOver={(e: DragEvent) => { e.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e: DragEvent) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); }}
+              onClick={() => fileRef.current?.click()}
+              className={`cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors ${dragOver ? "border-[#f5a524] bg-[#f5a524]/5" : "border-[var(--border)] hover:bg-[var(--background)]"}`}
+            >
+              <div className="text-3xl opacity-40" aria-hidden>📄</div>
+              <div className="text-sm mt-1">Tarik & lepas PDF di sini, atau klik untuk pilih</div>
+              <div className="text-[11px] opacity-50">Bisa banyak file sekaligus</div>
+              <input ref={fileRef} type="file" accept=".pdf" multiple className="hidden"
+                onChange={(e) => { if (e.target.files?.length) addFiles(e.target.files); if (fileRef.current) fileRef.current.value = ""; }} />
+            </div>
+
+            {/* File cards */}
+            {entries.map((e) => {
+              const isExpanded = expanded.has(e.id);
+              const d = e.data || {};
+              // Duplikat real: auftragNr existing dengan docType SAMA. Cross-docType
+              // (PI baru vs Auftrag existing) bukan duplikat — itu workflow normal
+              // (auto-delete di server). Webapp-pattern.
+              const nr = String(d.auftragNr ?? "");
+              const dup = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
+              const isRealDuplicate = !!dup && dup.docType === e.docType;
+              return (
+                <div key={e.id} className="rounded-lg border" style={{ borderColor: "var(--border)" }}>
+                  <div className="flex items-center gap-2 px-3 py-2">
+                    {/* Color swatch (per-file) + popover picker — hanya saat done */}
+                    {e.state === "done" && e.rowColor && (
+                      <div className="relative shrink-0 flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setPickerOpenId(pickerOpenId === e.id ? null : e.id)}
+                          title={
+                            e.colorInheritedFrom
+                              ? `Warna inherit dari project ${e.colorInheritedFrom} (${e.rowColor}). Klik untuk ganti.`
+                              : `Klik untuk ganti warna (${e.rowColor})`
+                          }
+                          className="inline-block w-4 h-4 rounded-full border border-black/40 hover:ring-2 hover:ring-white/40 transition-shadow cursor-pointer"
+                          style={{ backgroundColor: e.rowColor }}
+                          aria-label="Ganti warna baris"
+                        />
+                        {e.colorInheritedFrom && (
+                          <span
+                            title={`Warna mengikuti project ${e.colorInheritedFrom} yang sudah ada`}
+                            className="text-[10px] px-1 py-0.5 rounded bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 whitespace-nowrap"
+                          >↪ warna</span>
+                        )}
+                        {pickerOpenId === e.id && (
+                          <ColorPickerPopover
+                            current={e.rowColor}
+                            disabled={disabledColorsFor(e.id)}
+                            onPick={(c) => changeColor(e.id, c)}
+                            onRegenerate={() => regenerateColor(e.id)}
+                            onClose={() => setPickerOpenId(null)}
+                          />
+                        )}
+                      </div>
+                    )}
+                    <span className="text-xs font-mono truncate flex-1" title={e.file.name}>{e.file.name}</span>
+                    {/* Badge "↪ koord" — koordinator di-inherit dari Auftrag existing */}
+                    {e.state === "done" && e.koordinatorInheritedFrom && (
+                      <span
+                        title={`Koordinator mengikuti ${e.koordinatorInheritedFrom.docType.toUpperCase()} dengan projektId ${e.koordinatorInheritedFrom.projektId} (status ${e.koordinatorInheritedFrom.status})`}
+                        className="text-[10px] px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap shrink-0 cursor-help"
+                      >↪ koord</span>
+                    )}
+                    {/* Badge "⚠ AKAN DITIMPA" — duplikat real (auftragNr + docType sama) */}
+                    {e.state === "done" && isRealDuplicate && (
+                      <span
+                        title={`Auftrag "${nr}" SUDAH ADA di status ${dup!.status} (${dup!.projektname}). Save akan MENIMPA data lama dengan hasil parsing baru; user edits (koord, ket, status) tetap utuh.`}
+                        className="text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 cursor-help bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40"
+                      >⚠ AKAN DITIMPA</span>
+                    )}
+                    {e.state === "parsing" && <span className="text-[11px] text-blue-500">⚙ parsing…</span>}
+                    {e.state === "error" && <span className="text-[11px] text-red-500" title={e.error}>✕ {e.error}</span>}
+                    {e.state === "done" && (
+                      <>
+                        <select value={e.docType} onChange={(ev) => setDocType(e.id, ev.target.value as Entry["docType"])}
+                          className="text-xs rounded border px-1.5 py-0.5"
+                          style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }}>
+                          <option value="auftrag">Auftrag</option>
+                          <option value="project_info">Project Info</option>
+                        </select>
+                        <button onClick={() => toggleExpand(e.id)} className="text-[11px] opacity-60 hover:opacity-100">
+                          {isExpanded ? "▲ tutup" : "▼ edit"}
+                        </button>
+                      </>
+                    )}
+                    <button onClick={() => removeEntry(e.id)} className="opacity-40 hover:opacity-100 text-xs">✕</button>
+                  </div>
+
+                  {/* Summary line (collapsed) */}
+                  {e.state === "done" && !isExpanded && (
+                    <div className="px-3 pb-2 text-[11px] opacity-70 flex flex-wrap gap-x-3 gap-y-0.5">
+                      <span className="font-mono font-semibold">{String(d.auftragNr || d.projektId || "—")}</span>
+                      <span>{String(d.projektname || "— tanpa nama —")}</span>
+                      {!!d.format && <span>· {String(d.format)}</span>}
+                      {!!d.hoursTotal && <span>· {String(d.hoursTotal)}h</span>}
+                    </div>
+                  )}
+
+                  {/* Editable grid (expanded) */}
+                  {e.state === "done" && isExpanded && (
+                    <div className="px-3 pb-3 grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-2 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+                      {[...CORE_FIELDS, ...(e.docType === "project_info" ? SPEC_FIELDS : [])].map((f) => {
+                        const raw = d[f.key];
+                        const lowConf = isLowConfidence(e.data, f.key);
+                        const isKoord = f.key === "coordinator";
+                        const colSpan = isKoord ? "col-span-2" : ""; // Koord field lebih lebar
+                        return (
+                          <div key={f.key} className={`flex flex-col gap-0.5 min-w-0 ${colSpan}`}>
+                            <label className="text-[10px] uppercase tracking-wide opacity-50 flex items-center gap-1">
+                              {f.label}
+                              {lowConf && (
+                                <span
+                                  title="Confidence rendah dari parser — periksa nilai ini"
+                                  className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400"
+                                  aria-label="Low confidence"
+                                />
+                              )}
+                            </label>
+                            {isKoord ? (
+                              <div className="flex items-center gap-1">
+                                <MultiStaffPicker
+                                  value={typeof raw === "string" ? raw : (raw ? String(raw) : "")}
+                                  onChange={(next) => updateField(e.id, "coordinator", next)}
+                                  className="flex-1"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void handleLookupKoord(e.id)}
+                                  disabled={lookupBusyId === e.id}
+                                  title="Lookup koordinator berdasarkan hours (set sebagai pilihan awal)"
+                                  className="shrink-0 px-2 py-1 rounded text-xs bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600 disabled:opacity-50 transition-colors"
+                                >
+                                  {lookupBusyId === e.id ? "…" : "Lookup"}
+                                </button>
+                              </div>
+                            ) : f.type === "date" ? (
+                              <input type="date" value={toInputDate(raw)}
+                                onChange={(ev) => updateField(e.id, f.key, ev.target.value ? new Date(ev.target.value).toISOString() : null)}
+                                className={`px-1.5 py-1 text-xs rounded border font-mono ${lowConf ? "border-amber-500/60 text-amber-700" : ""}`}
+                                style={lowConf ? undefined : { borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }} />
+                            ) : f.type === "number" ? (
+                              <input type="number" value={typeof raw === "number" ? raw : (raw ? Number(raw) : 0)}
+                                onChange={(ev) => updateField(e.id, f.key, Number(ev.target.value))}
+                                className={`px-1.5 py-1 text-xs rounded border font-mono ${lowConf ? "border-amber-500/60 text-amber-700" : ""}`}
+                                style={lowConf ? undefined : { borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }} />
+                            ) : f.type === "combobox" ? (
+                              <ComboboxInput value={typeof raw === "string" ? raw : (raw ? String(raw) : "")}
+                                options={f.options ?? []} onChange={(next) => updateField(e.id, f.key, next)}
+                                placeholder="Pilih / ketik…" className="px-1.5 py-1 text-xs rounded border w-full"
+                                style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" } as React.CSSProperties} />
+                            ) : (
+                              <input type="text" value={typeof raw === "string" ? raw : (raw ? String(raw) : "")}
+                                onChange={(ev) => updateField(e.id, f.key, ev.target.value)}
+                                className={`px-1.5 py-1 text-xs rounded border ${lowConf ? "border-amber-500/60 text-amber-700" : ""}`}
+                                style={lowConf ? undefined : { borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }} />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Laporan jujur — muncul setelah simpan kalau ada error / peringatan /
+              file yang dilewati. Modal sengaja TIDAK auto-close supaya user
+              membaca laporan. Hilang setelah user tutup modal. */}
+          {savedReport && (
+            <div className="px-5 py-3 border-t shrink-0 space-y-2" style={{ borderColor: "var(--border)" }}>
+              {(savedReport.created > 0 || savedReport.updated > 0 || savedReport.deleted > 0) && (
+                <div className="rounded-md bg-emerald-900/20 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-300">
+                  ✓ Tersimpan: {savedReport.created} baru
+                  {savedReport.updated > 0 && ` · ${savedReport.updated} ditimpa`}
+                  {savedReport.deleted > 0 && ` · ${savedReport.deleted} Auftrag digantikan`}
+                </div>
+              )}
+              {savedReport.error && (
+                <div className="rounded-md bg-red-900/30 border border-red-500/40 px-3 py-2 text-xs text-red-300">
+                  ✕ Gagal menyimpan: {savedReport.error}
+                </div>
+              )}
+              {savedReport.warnings.length > 0 && (
+                <div className="rounded-md bg-amber-900/20 border border-amber-500/40 px-3 py-2 text-[11px] text-amber-200/90">
+                  <div className="font-medium mb-1">⚠ Perhatikan ({savedReport.warnings.length})</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {savedReport.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                  </ul>
+                </div>
+              )}
+              {savedReport.skipped.length > 0 && (
+                <div className="rounded-md bg-red-900/20 border border-red-500/40 px-3 py-2 text-[11px] text-red-200/90">
+                  <div className="font-medium mb-1">✕ {savedReport.skipped.length} file TIDAK disimpan</div>
+                  <ul className="space-y-1">
+                    {savedReport.skipped.map((s, i) => (
+                      <li key={i}>
+                        <span className="font-mono">{s.filename}</span>
+                        {s.auftragNr && s.auftragNr !== "-" && <span className="opacity-70"> · {s.auftragNr}</span>}
+                        <span className="block opacity-70">{s.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Footer */}
+          <div className="flex items-center justify-between px-5 py-3 border-t shrink-0" style={{ borderColor: "var(--border)" }}>
+            <span className="text-[11px] opacity-50">
+              {doneEntries.length > 0 ? `${doneEntries.length} siap disimpan` : "Belum ada file"}
+              {parsingCount > 0 && ` · ${parsingCount} parsing…`}
+            </span>
+            <div className="flex gap-2">
+              <button onClick={handleClose} disabled={saving}
+                className="px-3 py-1.5 rounded-md text-sm hover:bg-[var(--background)] disabled:opacity-50">Tutup</button>
+              <button onClick={saveAll} disabled={saving || doneEntries.length === 0 || parsingCount > 0}
+                className="px-4 py-1.5 rounded-md bg-[#f5a524] text-black text-sm font-medium disabled:opacity-40">
+                {saving ? "Menyimpan…" : `Simpan ${doneEntries.length || ""}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ── Sub-component: ColorPickerPopover ─────────────────────────────────────────
+//
+// Per-kartu file color picker. Palette grid (30 warna kurasi) + native picker
+// + hex input + tombol "Acak unik". Warna yang sudah dipakai oleh entry/DB lain
+// di-disable supaya tidak bentrok. Diadopsi 1:1 dari webapp ExtractPDFModal.
+
+function ColorPickerPopover({
+  current,
+  disabled,
+  onPick,
+  onRegenerate,
+  onClose,
+}: {
+  current: string;
+  /** Set warna hex (uppercase) yang sudah dipakai (di-disable di grid). */
+  disabled: Set<string>;
+  onPick: (color: string) => void;
+  onRegenerate: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hexInput, setHexInput] = useState(current);
+
+  useEffect(() => { setHexInput(current); }, [current]);
+  useEffect(() => {
+    function handleAway(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    }
+    document.addEventListener("mousedown", handleAway);
+    return () => document.removeEventListener("mousedown", handleAway);
+  }, [onClose]);
+
+  const cur = current.toUpperCase();
+  const paletteAvailable = PROJECT_COLOR_PALETTE.filter(
+    (c) => !disabled.has(c.toUpperCase()) || c.toUpperCase() === cur
+  ).length;
+
+  function commitHex(raw: string) {
+    let v = raw.trim();
+    if (!v.startsWith("#")) v = "#" + v;
+    v = v.toUpperCase();
+    if (/^#[0-9A-F]{6}$/.test(v)) onPick(v);
+  }
+
+  return (
+    <div
+      ref={ref}
+      onClick={(e) => e.stopPropagation()}
+      className="absolute top-9 left-0 z-50 w-72 rounded-lg shadow-xl p-3 space-y-3"
+      style={{ border: "1px solid var(--border)", background: "var(--bg-elevated)" }}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-xs opacity-70">Pilih warna baris</span>
+        <button
+          onClick={onRegenerate}
+          title="Generate warna unik baru (otomatis menjauhi warna terpakai)"
+          className="text-[10px] px-2 py-0.5 rounded bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600"
+        >
+          ↻ Acak unik
+        </button>
+      </div>
+
+      {/* Palette grid 30 warna */}
+      <div>
+        <div className="grid grid-cols-8 gap-1.5">
+          {PROJECT_COLOR_PALETTE.map((c) => {
+            const isCurrent = c.toUpperCase() === cur;
+            const isUsed = disabled.has(c.toUpperCase()) && !isCurrent;
+            return (
+              <button
+                key={c}
+                disabled={isUsed}
+                onClick={() => { onPick(c); onClose(); }}
+                title={isUsed ? `${c} (sudah dipakai)` : c}
+                className={[
+                  "w-6 h-6 rounded-md border transition-transform",
+                  isCurrent
+                    ? "border-white scale-110 ring-2 ring-white/40"
+                    : "border-black/30 hover:scale-110",
+                  isUsed ? "opacity-25 cursor-not-allowed hover:scale-100" : "cursor-pointer",
+                ].join(" ")}
+                style={{ backgroundColor: c }}
+              />
+            );
+          })}
+        </div>
+        <div className="mt-1.5 text-[10px] opacity-50 flex items-center justify-between">
+          <span>
+            {paletteAvailable > 0
+              ? "Abu-abu = sudah dipakai project lain."
+              : "Palet habis — pakai picker custom di bawah."}
+          </span>
+          <span className="font-mono">{paletteAvailable}/{PROJECT_COLOR_PALETTE.length}</span>
+        </div>
+      </div>
+
+      {/* Custom color picker — native input + hex */}
+      <div className="pt-2 border-t border-[var(--border)] space-y-1.5">
+        <div className="text-[10px] uppercase tracking-widest opacity-50">Custom warna</div>
+        <div className="flex items-center gap-2">
+          <input
+            type="color"
+            value={/^#[0-9A-F]{6}$/i.test(hexInput) ? hexInput : cur || "#888888"}
+            onChange={(e) => {
+              const v = e.target.value.toUpperCase();
+              setHexInput(v);
+              onPick(v);
+            }}
+            className="h-7 w-12 rounded cursor-pointer bg-transparent border border-[var(--border)] shrink-0"
+            title="Pilih dari color picker"
+          />
+          <input
+            value={hexInput}
+            onChange={(e) => setHexInput(e.target.value)}
+            onBlur={(e) => commitHex(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                commitHex((e.target as HTMLInputElement).value);
+                onClose();
+              }
+            }}
+            placeholder="#RRGGBB"
+            spellCheck={false}
+            className="flex-1 px-2 py-1 rounded text-xs border font-mono uppercase"
+            style={{ background: "var(--input-bg)", borderColor: "var(--border)", color: "var(--input-text)" }}
+          />
+        </div>
+        {hexInput && !/^#?[0-9A-F]{6}$/i.test(hexInput) && (
+          <div className="text-[10px] text-amber-700 dark:text-amber-400">
+            Format harus #RRGGBB (mis. #3B82F6).
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

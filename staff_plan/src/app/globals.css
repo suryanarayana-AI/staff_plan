@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-inter);
+}
+
+/* ── Global theme tokens ── */
+:root {
+  --bg-page:         #f9fafb;
+  --bg-sidebar:      #ffffff;
+  --bg-elevated:     #ffffff;
+  --bg-subtle:       #f3f4f6;
+  --bg-muted:        #e5e7eb;
+  --border:          #e5e7eb;
+  --border-subtle:   #f3f4f6;
+  --text-primary:    #111827;
+  --text-secondary:  #6b7280;
+  --text-muted:      #9ca3af;
+  --text-disabled:   #d1d5db;
+  --nav-active-bg:   #eff6ff;
+  --nav-active-text: #1d4ed8;
+  --nav-hover-bg:    #f3f4f6;
+  --nav-hover-text:  #111827;
+  --input-bg:        #ffffff;
+  --input-border:    #d1d5db;
+  --input-text:      #111827;
+  --weekend-bg:      rgba(251,146,60,0.08);
+  --today-bg:        rgba(59,130,246,0.08);
+  --row-hover-bg:    rgba(249,250,251,0.9);
+  --drag-target-bg:  rgba(219,234,254,0.6);
+}
+
+.dark {
+  --bg-page:         #0f1117;
+  --bg-sidebar:      #1a1d27;
+  --bg-elevated:     #1e2130;
+  --bg-subtle:       #252836;
+  --bg-muted:        #2d3148;
+  --border:          #232638;
+  --border-subtle:   #1e2130;
+  --text-primary:    #f1f5f9;
+  --text-secondary:  #94a3b8;
+  --text-muted:      #64748b;
+  --text-disabled:   #374151;
+  --nav-active-bg:   #1e3a5f;
+  --nav-active-text: #60a5fa;
+  --nav-hover-bg:    #252836;
+  --nav-hover-text:  #f1f5f9;
+  --input-bg:        #1e2130;
+  --input-border:    #2d3148;
+  --input-text:      #f1f5f9;
+  --weekend-bg:      rgba(120,53,15,0.15);
+  --today-bg:        rgba(30,58,95,0.3);
+  --row-hover-bg:    rgba(37,40,54,0.9);
+  --drag-target-bg:  rgba(30,58,95,0.6);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+.dark * {
+  scrollbar-color: #374151 transparent;
+}
+
+.gantt-grid::-webkit-scrollbar { height: 8px; width: 8px; }
+.gantt-grid::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 4px; }
+
+/* ── Auftraege app tokens ── */
+.auftraege-app {
+  --background: #f7f7f8;
+  --foreground: #18181b;
+  --card:       #ffffff;
+  --border:     #d4d4d8;
+  --accent:     #f5a524;
+  background: var(--background);
+  color: var(--foreground);
+}
+.dark .auftraege-app {
+  --background: #0f1117;
+  --foreground: #f1f5f9;
+  --card:       #1a1d27;
+  --border:     #232638;
+}
+.auftraege-app .card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+.auftraege-app table th,
+.auftraege-app table td { border-right: 1px solid var(--border); }
+.auftraege-app table tbody td { border-top: 1px solid var(--border); }
+.auftraege-app table th:last-child,
+.auftraege-app table td:last-child { border-right: none; }
+
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
+.auftraege-app .animate-slide-in-right { animation: slide-in-right 0.18s ease-out; }
+
+/* ── Page-level dark mode utilities ──────────────────────────────────────────
+   Utility classes yang dipakai di halaman-halaman (employees, projects,
+   specifications, dll). Menggunakan CSS variables sehingga otomatis ikut
+   dark mode tanpa !important. Tailwind v4 mendukung arbitrary CSS variables
+   via style prop, tapi untuk class-based convenience kita definisikan di sini. */
+
+/* Surface / background */
+.surface       { background: var(--bg-elevated); }
+.surface-subtle { background: var(--bg-subtle); }
+.page-bg       { background: var(--bg-page); }
+
+/* Border */
+.border-theme        { border: 1px solid var(--border); }
+.border-theme-subtle { border: 1px solid var(--border-subtle); }
+.border-b-theme      { border-bottom: 1px solid var(--border); }
+.border-b-subtle     { border-bottom: 1px solid var(--border-subtle); }
+.border-t-subtle     { border-top: 1px solid var(--border-subtle); }
+
+/* Text */
+.text-primary   { color: var(--text-primary); }
+.text-secondary { color: var(--text-secondary); }
+.text-muted     { color: var(--text-muted); }
+
+/* Input */
+.input-theme {
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  color: var(--input-text);
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  outline: none;
+  transition: border-color 0.15s;
+  width: 100%;
+}
+.input-theme:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59,130,246,0.2);
+}
+.input-theme:disabled {
+  opacity: 0.5;
+}
+
+/* Table row */
+.tr-theme { border-bottom: 1px solid var(--border-subtle); }
+.thead-theme {
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.th-theme {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.75rem 1rem;
+  text-align: left;
+}
+
+/* ── Dark mode: input bg-white override ──────────────────────────────────────
+   Komponen auftraege & matrix masih pakai bg-white di input/select.
+   Override global ini menangani semua input tanpa perlu refactor per-file. */
+.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+.dark textarea,
+.dark select {
+  background-color: var(--input-bg);
+  border-color: var(--input-border);
+  color: var(--input-text);
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: var(--text-muted);
+}
