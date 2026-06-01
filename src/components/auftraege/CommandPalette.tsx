@@ -37,7 +37,7 @@ function hasValue(s: string | null | undefined): boolean {
 const STATUS_LABEL: Record<string, string> = {
   AUFTRAG:          "Auftrag",
   PROJECT_INFO:     "Project Info",
-  READY:            "Project Ready",
+  READY:            "Ready",
   ON_PROCESS:       "On Process",
   NILAI_STAFF:      "Nilai Staff",
   SELESAI:          "Selesai",
@@ -78,7 +78,7 @@ export default function CommandPalette({
   const ACTIONS: Action[] = useMemo(() => [
     { id: "tab-auftrag",  label: "Tab: Auftrag",             hint: "tab",              icon: "▤",  onRun: () => onSetTab("AUFTRAG") },
     { id: "tab-pi",       label: "Tab: Project Info",        hint: "tab",              icon: "▤",  onRun: () => onSetTab("PROJECT_INFO") },
-    { id: "tab-ready",    label: "Tab: Project Ready",       hint: "tab",              icon: "▤",  onRun: () => onSetTab("READY") },
+    { id: "tab-ready",    label: "Tab: Ready",               hint: "tab",              icon: "▤",  onRun: () => onSetTab("READY") },
     { id: "tab-process",  label: "Tab: On Process",          hint: "tab",              icon: "▤",  onRun: () => onSetTab("ON_PROCESS") },
     { id: "tab-staff",    label: "Tab: Nilai Staff",         hint: "tab",              icon: "▤",  onRun: () => onSetTab("NILAI_STAFF") },
     { id: "tab-selesai",  label: "Tab: Selesai",             hint: "tab",              icon: "▤",  onRun: () => onSetTab("SELESAI") },

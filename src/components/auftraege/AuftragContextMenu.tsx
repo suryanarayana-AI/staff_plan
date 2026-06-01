@@ -30,7 +30,7 @@ export type ContextMenuState = {
 const STATUS_LABEL: Record<string, string> = {
   AUFTRAG:          "Auftrag",
   PROJECT_INFO:     "Project Info",
-  READY:            "Project Ready",
+  READY:            "Ready",
   ON_PROCESS:       "On Process",
   NILAI_STAFF:      "Nilai Staff",
   SELESAI:          "Selesai",
@@ -146,7 +146,7 @@ export default function AuftragContextMenu({
           style={{ borderColor: "var(--border)" }}
         >
           <div className="text-[10px] uppercase tracking-widest opacity-40 mb-0.5">
-            Auftrag
+            Project
           </div>
           <div className="font-mono text-xs opacity-80 truncate">
             {menu.clickedInfo?.auftragNr || "-"}
@@ -178,14 +178,14 @@ export default function AuftragContextMenu({
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0 opacity-70">
             <path d="M8.5 1.5l2 2L4 10H2v-2L8.5 1.5z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
-          Edit auftrag
+          Edit project
         </button>
       )}
 
       {/* Copy untuk Excel — count suffix saat multi */}
       <button
         onClick={() => { onCopyExcel(menu.targetIds); onClose(); }}
-        title="Salin baris ke clipboard dengan format Excel-ready (TSV)"
+        title="Salin baris ke clipboard dengan format Excel template (NO 61'3265.0000, tgl dd.mm.yy, koord slash, warna preserved)"
         className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-[var(--background)] transition-colors"
       >
         <span className="text-sm shrink-0" aria-hidden>📋</span>

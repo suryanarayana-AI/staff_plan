@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DataTable, { type DTColumn } from "@/components/DataTable";
 import type { Project } from "@/types";
 
 // Kept as first-pick pool; once exhausted the generator takes over.
@@ -144,6 +145,7 @@ export default function ProjectsPage() {
   const [color, setColor] = useState("#3B82F6");
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [projectSort, setProjectSort] = useState<import("@/components/DataTable").SortState>(null);
 
   useEffect(() => {
     fetch("/api/projects")
@@ -318,42 +320,42 @@ export default function ProjectsPage() {
       )}
 
       <div className="rounded-lg overflow-x-auto" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
-        <table className="w-full min-w-[600px]">
-          <thead>
-            <tr style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-subtle)" }}>
-              {["Color", "Code", "Name", "Location", "Status", "Actions"].map((h, i) => (
-                <th key={h} className={`px-4 py-3 text-xs font-semibold uppercase ${i === 5 ? "text-right" : "text-left"}`}
-                  style={{ color: "var(--text-muted)" }}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {projects.map((proj) => (
-              <tr key={proj.id} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                <td className="px-4 py-3"><div className="h-5 w-5 rounded-full" style={{ backgroundColor: proj.color }} /></td>
-                <td className="px-4 py-3 text-sm font-mono font-medium" style={{ color: "var(--text-primary)" }}>{proj.code}</td>
-                <td className="px-4 py-3 text-sm" style={{ color: "var(--text-primary)" }}>{proj.name}</td>
-                <td className="px-4 py-3 text-sm" style={{ color: "var(--text-secondary)" }}>{proj.location || "-"}</td>
-                <td className="px-4 py-3">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                    proj.status === "ACTIVE" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"
-                  }`}>{proj.status}</span>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <button onClick={() => handleEdit(proj)} className="mr-2 text-sm text-blue-600 hover:text-blue-700 transition-colors">Edit</button>
-                  <button onClick={() => setDeleteTarget(proj.id)} className="text-sm text-red-600 hover:text-red-700 transition-colors">Delete</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {projects.length === 0 && (
-          <div className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-            No projects yet. Click &quot;Add Project&quot; to get started.
-          </div>
-        )}
+        <DataTable<Project>
+          data={projects}
+          rowKey={(p) => p.id}
+          sort={projectSort}
+          onSortChange={setProjectSort}
+          emptyState={
+            <div className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
+              No projects yet. Click &quot;Add Project&quot; to get started.
+            </div>
+          }
+          columns={[
+            { id: "color", header: "Color", width: 64,
+              cell: (p) => <div className="h-5 w-5 rounded-full" style={{ backgroundColor: p.color }} /> },
+            { id: "code", header: "Code", sortable: true, sortValue: (p) => p.code,
+              cell: (p) => <span className="text-sm font-mono font-medium" style={{ color: "var(--text-primary)" }}>{p.code}</span> },
+            { id: "name", header: "Name", sortable: true, sortValue: (p) => p.name,
+              cell: (p) => <span className="text-sm" style={{ color: "var(--text-primary)" }}>{p.name}</span> },
+            { id: "location", header: "Location", sortable: true, sortValue: (p) => p.location,
+              cell: (p) => <span className="text-sm" style={{ color: "var(--text-secondary)" }}>{p.location || "-"}</span> },
+            { id: "status", header: "Status", sortable: true, sortValue: (p) => p.status,
+              cell: (p) => (
+                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                  p.status === "ACTIVE"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "bg-zinc-500/15 text-zinc-600 dark:text-zinc-300"
+                }`}>{p.status}</span>
+              ) },
+            { id: "actions", header: "Actions", align: "right", width: 140,
+              cell: (p) => (
+                <span onClick={(e) => e.stopPropagation()}>
+                  <button onClick={() => handleEdit(p)} className="mr-2 text-sm text-[#f5a524] hover:brightness-110 transition-colors">Edit</button>
+                  <button onClick={() => setDeleteTarget(p.id)} className="text-sm text-red-600 dark:text-red-400 hover:brightness-110 transition-colors">Delete</button>
+                </span>
+              ) },
+          ] satisfies DTColumn<Project>[]}
+        />
       </div>
 
       {deleteTarget && (

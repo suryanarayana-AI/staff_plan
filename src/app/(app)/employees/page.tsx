@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import DataTable, { type DTColumn, type SortState } from "@/components/DataTable";
 import type { Employee } from "@/types";
 
 const inputStyle: React.CSSProperties = {
@@ -25,6 +26,7 @@ export default function EmployeesPage() {
   const [position, setPosition]   = useState("");
   const [saving, setSaving]       = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [empSort, setEmpSort] = useState<SortState>(null);
 
   useEffect(() => {
     fetch("/api/employees")
@@ -154,45 +156,38 @@ export default function EmployeesPage() {
       )}
 
       <div className="rounded-lg overflow-x-auto" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
-        <table className="w-full min-w-[500px]">
-          <thead>
-            <tr style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-subtle)" }}>
-              {["Name", "Position", "Status", "Actions"].map((h, i) => (
-                <th
-                  key={h}
-                  className={`px-4 py-3 text-xs font-semibold uppercase ${i === 3 ? "text-right" : "text-left"}`}
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {employees.map((emp) => (
-              <tr key={emp.id} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
-                <td className="px-4 py-3 text-sm font-medium" style={{ color: "var(--text-primary)" }}>{emp.name}</td>
-                <td className="px-4 py-3 text-sm" style={{ color: "var(--text-secondary)" }}>{emp.position || "-"}</td>
-                <td className="px-4 py-3">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                    emp.status === "ACTIVE" ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"
-                  }`}>
-                    {emp.status}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <button onClick={() => handleEdit(emp)} className="mr-2 text-sm text-blue-600 hover:text-blue-700 transition-colors">Edit</button>
-                  <button onClick={() => setDeleteTarget(emp.id)} className="text-sm text-red-600 hover:text-red-700 transition-colors">Delete</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {employees.length === 0 && (
-          <div className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-            No employees yet. Click &quot;Add Employee&quot; to get started.
-          </div>
-        )}
+        <DataTable<Employee>
+          data={employees}
+          rowKey={(e) => e.id}
+          sort={empSort}
+          onSortChange={setEmpSort}
+          emptyState={
+            <div className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
+              No employees yet. Click &quot;Add Employee&quot; to get started.
+            </div>
+          }
+          columns={[
+            { id: "name", header: "Name", sortable: true, sortValue: (e) => e.name,
+              cell: (e) => <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{e.name}</span> },
+            { id: "position", header: "Position", sortable: true, sortValue: (e) => e.position,
+              cell: (e) => <span className="text-sm" style={{ color: "var(--text-secondary)" }}>{e.position || "-"}</span> },
+            { id: "status", header: "Status", sortable: true, sortValue: (e) => e.status,
+              cell: (e) => (
+                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                  e.status === "ACTIVE"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "bg-zinc-500/15 text-zinc-600 dark:text-zinc-300"
+                }`}>{e.status}</span>
+              ) },
+            { id: "actions", header: "Actions", align: "right", width: 140,
+              cell: (e) => (
+                <span onClick={(ev) => ev.stopPropagation()}>
+                  <button onClick={() => handleEdit(e)} className="mr-2 text-sm text-[#f5a524] hover:brightness-110 transition-colors">Edit</button>
+                  <button onClick={() => setDeleteTarget(e.id)} className="text-sm text-red-600 dark:text-red-400 hover:brightness-110 transition-colors">Delete</button>
+                </span>
+              ) },
+          ] satisfies DTColumn<Employee>[]}
+        />
       </div>
 
       {deleteTarget && (

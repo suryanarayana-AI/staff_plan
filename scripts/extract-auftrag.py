@@ -99,6 +99,10 @@ def _extract_all_yellow_highlights(doc):
                     "text": text,
                     "y0": rect.y0,
                     "x0": rect.x0,
+                    # Simpan rect penuh (fitz.Rect) untuk fungsi PI yang butuh
+                    # geometri: intersects area 3D-MODELL, posisi relatif label,
+                    # deteksi checkbox tersilang. Tidak ikut ke output JSON.
+                    "rect": rect,
                 })
     results.sort(key=lambda h: (h["page"], h["y0"], h["x0"]))
     return _dedup_highlights(results)
@@ -161,6 +165,167 @@ def _parse_format_labels(highlights):
     return " / ".join(out) if out else "PLA"
 
 
+# ── Project Info-specific parsers (port webapp pdf_parser.py) ───────────────────
+# PI PDF punya layout berbeda dari Auftrag: format ada di section DATENABGABE >
+# 3D-MODELL dengan checkbox tersilang; LOD di LEISTUNGSUMFANG > 3D-MODELL;
+# titelblatt di SPEZIFIKATION > "Projekt:". Fungsi-fungsi ini di-port verbatim
+# dari webapp, diadaptasi ke highlight dict (pakai hl["rect"], hl["page"]).
+# Catatan: pakai nama `fitz` yang di-import di top-file (di dalam try/except).
+# Fungsi-fungsi ini HANYA dipanggil saat HAS_FITZ true, jadi `fitz.Rect`
+# di-resolve runtime — aman walau fitz absen (fungsi tak pernah dipanggil).
+
+
+def _normalize_project_info_format(text):
+    t = " ".join(text.upper().split())
+    if t.startswith("PLA ARCHICAD VERSION") or re.match(r"^PLA ARCHICAD\s+\d", t):
+        m = re.search(r"ARCHICAD(?:\s+VERSION)?\s+(\d+)", t)
+        return f"PLA {m.group(1)}" if m else "PLA"
+    if "DWG AUS PUBLISHER" in t:
+        return "DWG"
+    if "IFC EXAKTER GEOMETRIEEXPORT" in t or "IFC-EXG" in t:
+        return "IFC"
+    if "PDF AUS PUBLISHER" in t:
+        return "PDF"
+    return None
+
+
+def _join_project_info_formats(items):
+    priority = ["PLA", "DWG", "IFC", "PDF"]
+    unique = []
+    for item in items:
+        if item and item not in unique:
+            unique.append(item)
+
+    def sort_key(x):
+        for i, p in enumerate(priority):
+            if x.startswith(p):
+                return i
+        return 999
+
+    unique.sort(key=sort_key)
+    return " + ".join(unique) if unique else "-"
+
+
+def _filter_format_3d_modell(doc, highlights):
+    """Highlight yang berada di area 3D-MODELL (kanan+bawah label)."""
+    results = []
+    for page_num, page in enumerate(doc, start=1):
+        areas = page.search_for("3D-MODELL")
+        if not areas:
+            continue
+        for area in areas:
+            region = fitz.Rect(area.x0, area.y0, area.x1 + 400, area.y1 + 200)
+            for hl in highlights:
+                if hl["page"] != page_num:
+                    continue
+                if region.intersects(hl["rect"]):
+                    results.append((hl["text"], hl["rect"], hl["page"]))
+    return results
+
+
+def _has_crossed_checkbox_near_rect(page, text_rect):
+    """True kalau ada checkbox kecil yang tersilang (garis diagonal) di kiri teks."""
+    search_rect = fitz.Rect(
+        max(0, text_rect.x0 - 40),
+        text_rect.y0 - 6,
+        text_rect.x0 + 5,
+        text_rect.y1 + 6,
+    )
+    drawings = page.get_drawings()
+    checkbox_rects = []
+    line_rects = []
+    for d in drawings:
+        rect = d.get("rect")
+        if not rect or not search_rect.intersects(rect):
+            continue
+        w, h = rect.width, rect.height
+        if 6 <= w <= 18 and 6 <= h <= 18:
+            checkbox_rects.append(rect)
+        for item in d.get("items", []):
+            if not item or item[0] != "l":
+                continue
+            p1, p2 = item[1], item[2]
+            if abs(p2.x - p1.x) >= 4 and abs(p2.y - p1.y) >= 4:
+                line_rects.append(rect)
+                break
+    for cb in checkbox_rects:
+        for lr in line_rects:
+            if cb.intersects(lr):
+                return True
+    return False
+
+
+def _filter_checked_format_candidates(doc, candidates):
+    results = []
+    for text, rect, page_num in candidates:
+        page = doc[page_num - 1]
+        if _has_crossed_checkbox_near_rect(page, rect):
+            results.append((text, rect, page_num))
+    return results
+
+
+def _parse_format_project_info(doc, all_highlights):
+    """Format PI dari DATENABGABE > 3D-MODELL. Prioritas highlight+checkbox
+    tersilang; fallback ke highlight saja. Return '-' kalau tidak ada."""
+    daten = _filter_highlights_in_section(doc, all_highlights, "DATENABGABE")
+    candidates = _filter_format_3d_modell(doc, daten)
+    checked = _filter_checked_format_candidates(doc, candidates)
+    active = checked if checked else candidates
+    normalized = []
+    for text, _rect, _page in active:
+        fmt = _normalize_project_info_format(text)
+        if fmt:
+            normalized.append(fmt)
+    return _join_project_info_formats(normalized)
+
+
+def _parse_lod_from_3d_modell(doc, all_highlights):
+    """LOD dari LEISTUNGSUMFANG > 3D-MODELL — hanya nilai yang highlight kuning
+    DAN checkbox-nya tersilang. Return '' kalau tidak ada."""
+    lod_pattern = re.compile(r"^1:(500|200|100|50|20)$")
+    found = []
+    for hl in all_highlights:
+        text = hl["text"].strip()
+        if not lod_pattern.fullmatch(text):
+            continue
+        page = doc[hl["page"] - 1]
+        blocks_text = page.get_text("text")
+        if "3D-MODELL" not in blocks_text or "Level of Detail [LOD]" not in blocks_text:
+            continue
+        if _has_crossed_checkbox_near_rect(page, hl["rect"]):
+            if text not in found:
+                found.append(text)
+    return " / ".join(found) if found else ""
+
+
+def _parse_titelblatt_from_highlights(doc, all_highlights):
+    """Titelblatt dari SPEZIFIKATION > baris 'Projekt:' — highlight kuning di
+    kanan label, sejajar baris. Return '-' kalau tidak ada."""
+    for page_num, page in enumerate(doc, start=1):
+        spec_rects = page.search_for("SPEZIFIKATION")
+        projekt_rects = page.search_for("Projekt:")
+        if not spec_rects or not projekt_rects:
+            continue
+        spec_y = spec_rects[0].y1
+        for pr in projekt_rects:
+            if pr.y0 < spec_y:
+                continue
+            candidates = []
+            for hl in all_highlights:
+                if hl["page"] != page_num:
+                    continue
+                r = hl["rect"]
+                if r.x0 <= pr.x1:
+                    continue
+                overlap_y = min(r.y1, pr.y1) - max(r.y0, pr.y0)
+                if overlap_y > 0:
+                    candidates.append(hl)
+            if candidates:
+                candidates.sort(key=lambda h: h["rect"].x0)
+                return candidates[0]["text"].strip()
+    return "-"
+
+
 # ── Text-based parsers (pdfplumber) ────────────────────────────────────────────
 
 def _extract_raw_text(filepath):
@@ -219,7 +384,11 @@ def _fill_from_text(result, text):
         if "Projektleitung:" in line:
             m = re.search(r"Projektleitung:\s*(\S+)", line)
             if m:
-                result["projektleitung"] = m.group(1).strip()
+                pl = m.group(1).strip()
+                # Abaikan placeholder "belum ditugaskan": XXX / NN / N.N. / - / ?
+                norm = pl.upper().replace(".", "")
+                if pl and norm not in ("", "-", "?", "NN", "TBD") and not re.fullmatch(r"X+", norm):
+                    result["projektleitung"] = pl
 
         # Dates from text (will be overridden by highlight if found)
         date_re = r"(\d{2}\.\d{2}\.\d{2,4})"
@@ -369,11 +538,37 @@ def extract(filepath):
                     result["budget3D"]   = result.get("budget3D") or h
                     result["hoursTotal"] = result.get("hoursTotal") or h
 
-                # Format labels from HMQ ASIA section
+                # Format Auftrag dari section HMQ ASIA (default).
                 asia_hl = _filter_highlights_in_section(doc, all_highlights, "HMQ ASIA")
                 fmt = _parse_format_labels(asia_hl)
                 if fmt:
                     result["format"] = fmt
+
+                # Format Project Info dari DATENABGABE > 3D-MODELL — override
+                # kalau valid (PI PDF punya format di section berbeda). Port
+                # webapp: PI format menang atas format Auftrag kalau ketemu.
+                try:
+                    pi_fmt = _parse_format_project_info(doc, all_highlights)
+                    if pi_fmt and pi_fmt != "-":
+                        result["format"] = pi_fmt
+                except Exception as e:
+                    result["_pi_format_error"] = str(e)
+
+                # LOD dari LEISTUNGSUMFANG > 3D-MODELL (highlight + checkbox).
+                try:
+                    lod = _parse_lod_from_3d_modell(doc, all_highlights)
+                    if lod:
+                        result["lod"] = lod
+                except Exception as e:
+                    result["_lod_error"] = str(e)
+
+                # Titelblatt dari SPEZIFIKATION > "Projekt:".
+                try:
+                    tb = _parse_titelblatt_from_highlights(doc, all_highlights)
+                    if tb and tb != "-":
+                        result["titelblat"] = tb
+                except Exception as e:
+                    result["_titelblatt_error"] = str(e)
 
             finally:
                 doc.close()
@@ -391,6 +586,30 @@ def extract(filepath):
         base = os.path.basename(filepath)
         m = re.search(r"(\d+_\d+)", base)
         result["auftragNr"] = m.group(1) if m else f"unknown_{os.path.getmtime(filepath):.0f}"
+
+    # Derive COLUMN dari hours (kalau belum ada) — webapp: round(hours/8).
+    if not result.get("collum"):
+        try:
+            result["collum"] = round(float(result.get("hoursTotal") or 0) / 8)
+        except (ValueError, TypeError):
+            result["collum"] = 0
+
+    # ── Confidence tagging (port webapp) ──────────────────────────────────────
+    # Field yang masih default ("-"/"0"/""/0/None) → "low" (parser tidak yakin,
+    # UI tampilkan ConfidenceDot untuk review). Field terisi → "high".
+    # Key pakai camelCase = key kolom tabel, supaya isLowConfidence() di modal
+    # (yang baca confidence[col.key]) langsung cocok.
+    _DEFAULTS = {"-", "--", "", "0", 0, None}
+    _TRACKED = (
+        "auftragNr", "projektname", "format", "bereichsleitung",
+        "datenToAsia", "datenFromAsia", "datenabgabe", "hoursTotal",
+        "titelblat", "lod", "coordinator",
+    )
+    confidence = {}
+    for fname in _TRACKED:
+        val = result.get(fname)
+        confidence[fname] = "low" if val in _DEFAULTS else "high"
+    result["confidence"] = confidence
 
     return result
 

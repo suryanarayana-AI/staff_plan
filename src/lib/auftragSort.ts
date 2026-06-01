@@ -92,18 +92,37 @@ export function compareAuftrag(a: Auftrag, b: Auftrag, field: string, dir: SortD
  *   - Selesai       = completedAt (terbaru dulu)
  */
 export const DEFAULT_SORT_BY_STATUS: Record<string, SortState> = {
-  AUFTRAG:          { field: "datenToAsia",  dir: "asc" },
-  PROJECT_INFO:     { field: "datenToAsia",  dir: "asc" },
-  READY:            { field: "tanggalMulai", dir: "asc" },
-  ON_PROCESS:       { field: "datenabgabe",  dir: "asc" },
-  NILAI_STAFF:      { field: "datenToAsia",  dir: "asc" },
-  SELESAI:          { field: "completedAt",  dir: "desc" },
+  AUFTRAG:          { field: "datenToAsia",   dir: "asc" },
+  PROJECT_INFO:     { field: "datenToAsia",   dir: "asc" },
+  READY:            { field: "tanggalMulai",  dir: "asc" },
+  ON_PROCESS:       { field: "datenFromAsia", dir: "asc" }, // = webapp "send"
+  NILAI_STAFF:      { field: "datenToAsia",   dir: "asc" },
+  SELESAI:          { field: "completedAt",   dir: "desc" },
 };
 
 export const DEFAULT_SORT_FALLBACK: SortState = { field: "datenToAsia", dir: "asc" };
 
 export function getDefaultSort(status: string): SortState {
   return DEFAULT_SORT_BY_STATUS[status] ?? DEFAULT_SORT_FALLBACK;
+}
+
+/**
+ * Whitelist kolom yang BOLEH di-sort per status (port webapp
+ * SORTABLE_KEYS_BY_STATUS). Status tak ada di map → semua kolom sortable.
+ * Mapping webapp→staff_plan: toBali→datenToAsia, startDate→tanggalMulai,
+ * send→datenFromAsia.
+ */
+export const SORTABLE_KEYS_BY_STATUS: Record<string, readonly string[]> = {
+  AUFTRAG:    ["datenToAsia"],
+  READY:      ["tanggalMulai"],
+  ON_PROCESS: ["datenFromAsia"],
+};
+
+/** True kalau kolom `field` boleh di-sort untuk `status`. */
+export function isSortable(status: string, field: string): boolean {
+  const whitelist = SORTABLE_KEYS_BY_STATUS[status];
+  if (!whitelist) return true; // status tidak di-restrict → semua sortable
+  return whitelist.includes(field);
 }
 
 /** localStorage key per status — sort tidak nyangkut antar tab. */
