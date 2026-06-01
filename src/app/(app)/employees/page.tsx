@@ -167,6 +167,8 @@ export default function EmployeesPage() {
             </div>
           }
           columns={[
+            { id: "no", header: "NO", align: "center", width: 72, sortable: true, sortValue: (e) => e.order,
+              cell: (e) => <span className="text-sm tabular-nums" style={{ color: "var(--text-muted)" }}>{e.order + 1}</span> },
             { id: "name", header: "Name", sortable: true, sortValue: (e) => e.name,
               cell: (e) => <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{e.name}</span> },
             { id: "position", header: "Position", sortable: true, sortValue: (e) => e.position,

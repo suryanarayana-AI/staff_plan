@@ -1,4 +1,4 @@
-import { PrismaClient } from "../src/generated/prisma/client";
+import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
@@ -29,25 +29,117 @@ async function main() {
     },
   });
 
-  // Create sample employees
+  // Create employees from the staff source list
   const employees = [
-    "Deny", "Margi", "Martha", "Eryan", "Gunawan", "Harum", "Risma",
-    "Satria", "Eva", "Sinta", "Agus", "Sigit", "Tri Eko", "Celia",
-    "Ngurah", "Wisnu", "Asri", "Angga", "Reinard", "Rika",
+    { name: "Margi", position: "IT / Projektplanung" },
+    { name: "Eryan", position: "IT / Projektplanung" },
+    { name: "Marta", position: "IT / Projektplanung" },
+    { name: "Gunawan", position: "IT / Projektplanung" },
+    { name: "Harum", position: "IT / Projektplanung" },
+    { name: "Risma", position: "IT / Projektplanung" },
+    { name: "Satria", position: "IT / Projektplanung" },
+    { name: "Sinta", position: "IT / Projektplanung" },
+    { name: "Agus", position: "IT / Projektplanung" },
+    { name: "Sigit", position: "Kepala Coordinator" },
+    { name: "Tri Eko", position: "Kepala Coordinator" },
+    { name: "Celia", position: "Wakil Kepala Coordinator" },
+    { name: "Ngurah", position: "Wakil Kepala Coordinator" },
+    { name: "Wisnu", position: "Coordinator Baru" },
+    { name: "Asri", position: "Coordinator Baru" },
+    { name: "Angga", position: "Coordinator" },
+    { name: "Reinard", position: "Coordinator" },
+    { name: "Rika", position: "Coordinator Baru" },
+    { name: "Nana", position: "Arsitek" },
+    { name: "Ajas", position: "Coordinator" },
+    { name: "Desuka", position: "Coordinator" },
+    { name: "Rion", position: "Finishing Coordinator" },
+    { name: "Puja", position: "Arsitek" },
+    { name: "Fernando", position: "Arsitek" },
+    { name: "Viko", position: "Finishing Coordinator" },
+    { name: "Indah", position: "Coordinator" },
+    { name: "Pramesti", position: "Finishing Coordinator" },
+    { name: "Micho", position: "Coordinator" },
+    { name: "Danan", position: "Coordinator" },
+    { name: "Susila", position: "Coordinator" },
+    { name: "Esa", position: "Coordinator" },
+    { name: "Ayu", position: "Arsitek" },
+    { name: "Sudiarmana", position: "Coordinator" },
+    { name: "Made Adi", position: "Coordinator" },
+    { name: "Satya", position: "Coordinator Baru" },
+    { name: "Juniarta", position: "Coordinator" },
+    { name: "Dwi", position: "Coordinator" },
+    { name: "Desak", position: "Arsitek" },
+    { name: "Alink", position: "Coordinator" },
+    { name: "Fajar", position: "Arsitek" },
+    { name: "Prasetya", position: "Coordinator Baru" },
+    { name: "Lestari", position: "Arsitek" },
+    { name: "Budi", position: "Arsitek" },
+    { name: "Shogun", position: "Arsitek" },
+    { name: "Irawan", position: "Arsitek" },
+    { name: "Kevin", position: "Arsitek" },
+    { name: "Semara", position: "Arsitek" },
+    { name: "Wiguna", position: "Coordinator Baru" },
+    { name: "Awan", position: "Arsitek" },
+    { name: "Wirawan", position: "Arsitek" },
+    { name: "Dwita", position: "Arsitek" },
+    { name: "Mangde", position: "Arsitek" },
+    { name: "Beni", position: "Arsitek" },
+    { name: "Edy", position: "Arsitek" },
+    { name: "Wicaksana", position: "Arsitek" },
+    { name: "Subudi", position: "Arsitek" },
+    { name: "Ryan", position: "Arsitek" },
+    { name: "Adinda", position: "Arsitek" },
+    { name: "Wahyu", position: "Arsitek" },
+    { name: "Puji", position: "Arsitek" },
+    { name: "Febby", position: "Arsitek" },
+    { name: "Gus Adhi", position: "Arsitek" },
+    { name: "Galih", position: "Arsitek" },
+    { name: "Putu Tri", position: "Arsitek" },
+    { name: "Sukmayadi", position: "Arsitek" },
+    { name: "Dayu", position: "Arsitek" },
+    { name: "Turah", position: "Arsitek" },
+    { name: "Ivan", position: "Arsitek" },
+    { name: "Oman", position: "Arsitek" },
+    { name: "Arya", position: "Arsitek" },
+    { name: "Haris", position: "Arsitek" },
+    { name: "Alit", position: "Training" },
+    { name: "Shintya", position: "Training" },
+    { name: "Bagas", position: "Training" },
+    { name: "Lisa", position: "Training" },
+    { name: "Febry", position: "Training" },
+    { name: "Giantini", position: "Training" },
+    { name: "Ema", position: "Training" },
+    { name: "Wijaya", position: "Training" },
   ];
+  const employeeAliases: Record<string, string[]> = {
+    Marta: ["Martha"],
+    "Tri Eko": ["Eko"],
+    Desuka: ["De Suka"],
+    "Gus Adhi": ["Gusadhi"],
+  };
+  const existingEmployees = await prisma.employee.findMany();
 
   for (let i = 0; i < employees.length; i++) {
-    await prisma.employee.upsert({
-      where: { id: `emp-${i}` },
-      update: {},
-      create: {
-        id: `emp-${i}`,
-        name: employees[i],
-        position: i < 2 ? "Projektplanung" : i < 4 ? "IT Ingenieur" : "Register",
-        order: i,
-      },
-    });
+    const employee = employees[i];
+    const aliases = employeeAliases[employee.name] || [];
+    const existing =
+      existingEmployees.find((e) => e.name === employee.name) ||
+      existingEmployees.find((e) => aliases.includes(e.name));
+
+    if (existing) {
+      await prisma.employee.update({
+        where: { id: existing.id },
+        data: { name: employee.name, position: employee.position, order: i },
+      });
+    } else {
+      await prisma.employee.create({
+        data: { name: employee.name, position: employee.position, order: i },
+      });
+    }
   }
+  await prisma.employee.deleteMany({
+    where: { name: { notIn: employees.map((employee) => employee.name) } },
+  });
 
   // Create sample projects
   const projects = [

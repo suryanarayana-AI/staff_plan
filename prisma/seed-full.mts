@@ -52,20 +52,27 @@ async function main() {
   for (const s of await prisma.skill.findMany()) skillMap.set(s.name, s.id);
 
   // ─── Employees ─────────────────────────────────
-  // Delete existing employees that aren't in the source data
   const existingEmps = await prisma.employee.findMany();
-  const sourceNames = new Set(data.employees.map((e: { name: string }) => e.name));
+  const sourceNames = new Set<string>(data.employees.map((e: { name: string }) => e.name));
+  const employeeAliases: Record<string, string[]> = {
+    Marta: ["Martha"],
+    "Tri Eko": ["Eko"],
+    Desuka: ["De Suka"],
+    "Gus Adhi": ["Gusadhi"],
+  };
 
-  for (const e of data.employees) {
-    const existing = existingEmps.find(
-      (ex) => ex.name === e.name || ex.name === e.name.replace("Marta", "Martha") || ex.name === e.name.replace("Eko", "Tri Eko")
-    );
+  for (const e of data.employees as { name: string; position?: string; order: number; startDate?: string | null }[]) {
+    const aliases = employeeAliases[e.name] || [];
+    const existing =
+      existingEmps.find((ex) => ex.name === e.name) ||
+      existingEmps.find((ex) => aliases.includes(ex.name));
 
     if (existing) {
       await prisma.employee.update({
         where: { id: existing.id },
         data: {
           name: e.name,
+          position: e.position || "",
           order: e.order,
           startDate: e.startDate ? new Date(e.startDate) : null,
         },
@@ -74,12 +81,14 @@ async function main() {
       await prisma.employee.create({
         data: {
           name: e.name,
+          position: e.position || "",
           order: e.order,
           startDate: e.startDate ? new Date(e.startDate) : null,
         },
       });
     }
   }
+  await prisma.employee.deleteMany({ where: { name: { notIn: Array.from(sourceNames) } } });
   console.log(`Seeded ${data.employees.length} employees`);
 
   // Build employee name->id map
