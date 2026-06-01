@@ -20,7 +20,7 @@ import {
 } from "@/lib/auftragSort";
 import { columnsForStatus, STICKY_KEYS, type Col } from "@/lib/auftragColumns";
 import { copyRowsForExcel, type CopyRow } from "@/lib/clipboardCopy";
-import DataTable, { type DTColumn } from "@/components/DataTable";
+import DataTable, { type DTColumn, type Density } from "@/components/DataTable";
 import ExtractModal from "@/components/auftraege/ExtractModal";
 import {
   pushAction,
@@ -145,7 +145,7 @@ export default function AuftraegePage() {
   // Filter state — webapp TableFilters pattern (multi-select + docType).
   const [filters, setFilters] = useState<AuftragFilterState>(EMPTY_AUFTRAG_FILTERS);
   const [showLateOnly,       setShowLateOnly]       = useState(false);
-  const [density,            setDensity]            = useState<"comfortable" | "compact">("comfortable");
+  const [density,            setDensity]            = useState<Density>("comfortable");
   const [extractOpen,        setExtractOpen]        = useState(false);
   const [savingId,           setSavingId]           = useState<string | null>(null);
   const [sortField,          setSortField]          = useState<string>(getDefaultSort("AUFTRAG").field);
@@ -269,14 +269,6 @@ export default function AuftraegePage() {
     return c;
   }, [auftraege]);
 
-  const overtimeCount = useMemo(() => auftraege.filter(isOvertime).length, [auftraege]);
-
-  const lateSummary = useMemo(() => ({
-    missed:   filtered.filter(isMissedDeadline).length,
-    tomorrow: filtered.filter(isDeadlineTomorrow).length,
-    piLate:   filtered.filter(isPiLate).length,
-  }), [filtered]);
-
   // `sorted` = order kanonik (compareAuftrag) — dipakai copy-Excel & select-all.
   // DataTable me-render + virtualisasi (sort internal idempotent dgn ini).
   const sorted = useMemo(() => {
@@ -325,7 +317,7 @@ export default function AuftraegePage() {
                 : tomorrow ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400 animate-pulse" title="Deadline besok" />
                 : piLate ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-300" title={`PI terlambat ${piLateDays(a)}h`} />
                 : <span className="h-2 w-2 shrink-0" />}
-              <span className={`font-mono text-sm font-semibold ${savingId === a.id ? "opacity-50" : ""}`} style={{ color: "var(--text-primary)" }}>{a.auftragNr}</span>
+              <span className={`font-mono text-xs font-semibold ${savingId === a.id ? "opacity-50" : ""}`} style={{ color: "var(--text-primary)" }}>{a.auftragNr}</span>
               {a.auftragPdfPath && (
                 <a href={a.auftragPdfPath} target="_blank" rel="noreferrer" title="Auftrag PDF" onClick={(e) => e.stopPropagation()} className="hover:text-[#f5a524]" style={{ color: "var(--text-disabled)" }}><PdfIcon /></a>
               )}
@@ -338,14 +330,14 @@ export default function AuftraegePage() {
       }
       if (key === "projektname") {
         return { ...common, cell: (a) => (
-          <span className="text-sm font-medium truncate block" style={{ color: "var(--text-primary)", maxWidth: (col.width ?? 100) - 16 }} title={a.projektname}>
+          <span className="text-xs font-medium truncate block" style={{ color: "var(--text-primary)", maxWidth: (col.width ?? 100) - 16 }} title={a.projektname}>
             {a.projektname || <span style={{ color: "var(--text-disabled)", fontWeight: "normal" }}>–</span>}
           </span>
         ) };
       }
       if (key === "coordinator") {
         return { ...common, cell: (a) => (
-          <span className="text-sm truncate block" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 16 }} title={koordOf(a)}>
+          <span className="text-xs truncate block" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 16 }} title={koordOf(a)}>
             {koordOf(a) || <span style={{ color: "var(--text-disabled)" }}>–</span>}
           </span>
         ) };
@@ -353,10 +345,10 @@ export default function AuftraegePage() {
       if (key === "datenToAsia") {
         return { ...common, align: "center", cell: (a) => {
           if (!a.datenToAsia) return <span style={{ color: "var(--text-disabled)" }}>–</span>;
-          if (isMissedDeadline(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-red-500" /><span className="font-mono text-sm font-semibold text-red-600">{fmtDate(a.datenToAsia)}</span></span>;
-          if (isDeadlineTomorrow(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" /><span className="font-mono text-sm font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span></span>;
-          if (isPiLate(a)) return <span className="inline-flex items-center gap-1"><span className="font-mono text-sm font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span><span className="rounded bg-amber-500/20 px-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">+{piLateDays(a)}d</span></span>;
-          return <span className="font-mono text-sm" style={{ color: "var(--text-secondary)" }}>{fmtDate(a.datenToAsia)}</span>;
+          if (isMissedDeadline(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-red-500" /><span className="font-mono text-xs font-semibold text-red-600">{fmtDate(a.datenToAsia)}</span></span>;
+          if (isDeadlineTomorrow(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" /><span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span></span>;
+          if (isPiLate(a)) return <span className="inline-flex items-center gap-1"><span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span><span className="rounded bg-amber-500/20 px-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">+{piLateDays(a)}d</span></span>;
+          return <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{fmtDate(a.datenToAsia)}</span>;
         } };
       }
       if (key === "hoursTotal") {
@@ -364,7 +356,7 @@ export default function AuftraegePage() {
           const overtime = isOvertime(a);
           return (
             <div className="flex flex-col items-end gap-0.5">
-              <span className={`font-mono text-sm font-semibold ${overtime ? "text-red-600" : ""}`} style={!overtime ? { color: "var(--text-secondary)" } : {}}>
+              <span className={`font-mono text-xs font-semibold ${overtime ? "text-red-600" : ""}`} style={!overtime ? { color: "var(--text-secondary)" } : {}}>
                 {a.hoursTotal > 0 ? `${a.hoursTotal}h` : <span style={{ color: "var(--text-disabled)" }}>–</span>}
               </span>
               <div className="flex gap-1">
@@ -397,7 +389,7 @@ export default function AuftraegePage() {
         const raw = a[col.key as keyof Auftrag];
         if (col.type === "boolean") return raw ? <span className="text-emerald-600 font-bold">✓</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
         if (col.type === "date") { const v = raw as string | null; return v ? <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{fmtDate(v)}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>; }
-        if (col.type === "number") return (raw !== null && raw !== undefined && Number(raw) !== 0) ? <span className="font-mono text-sm" style={{ color: "var(--text-secondary)" }}>{String(raw)}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
+        if (col.type === "number") return (raw !== null && raw !== undefined && Number(raw) !== 0) ? <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{String(raw)}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
         const s = raw === null || raw === undefined ? "" : String(raw);
         return s ? <span className="text-xs truncate block" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 16 }} title={s}>{s}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
       } };
@@ -633,7 +625,8 @@ export default function AuftraegePage() {
   // Persist density tabel.
   useEffect(() => {
     try {
-      if (localStorage.getItem("auftraege:density") === "compact") setDensity("compact");
+      const d = localStorage.getItem("auftraege:density");
+      if (d === "compact" || d === "comfortable" || d === "spacious") setDensity(d);
     } catch { /* ignore */ }
   }, []);
   useEffect(() => {
@@ -839,24 +832,9 @@ export default function AuftraegePage() {
           <button onClick={() => setInfoMessage("")} className="ml-4 text-xs text-emerald-400 hover:text-emerald-600 underline">Dismiss</button>
         </div>
       )}
-      {activeTab === "AUFTRAG" && lateSummary.missed > 0 && (
-        <div className="mb-2 flex items-center gap-3 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm font-semibold text-red-800 dark:text-red-200">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-red-500 animate-pulse" />
-          {lateSummary.missed} Auftrag melewati deadline kirim ke Bali — Project Info belum diterima
-        </div>
-      )}
-      {activeTab === "AUFTRAG" && lateSummary.tomorrow > 0 && lateSummary.missed === 0 && (
-        <div className="mb-2 flex items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-800 dark:text-amber-200">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400 animate-pulse" />
-          {lateSummary.tomorrow} Auftrag deadline To Bali besok — pastikan Project Info sudah siap
-        </div>
-      )}
-      {activeTab === "PROJECT_INFO" && lateSummary.piLate > 0 && (
-        <div className="mb-2 flex items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-800 dark:text-amber-200">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
-          {lateSummary.piLate} Project Info terlambat diterima setelah deadline Auftrag
-        </div>
-      )}
+      {/* Banner ringkasan late dihapus (makan space) — info late tetap tampil
+          via badge angka amber di pill tab + indikator baris (titik warna,
+          border-kiri, warna tanggal deadline). */}
 
       {/* (Tabs lama dihapus — pindah ke sticky topbar atas sebagai pill) */}
 
@@ -900,19 +878,21 @@ export default function AuftraegePage() {
           {filtered.length} / {counts[activeTab] || 0}
         </span>
         {/* Column visibility menu */}
-        {/* Density toggle — compact/comfortable */}
+        {/* Density toggle — compact → comfortable → spacious (siklus, webapp) */}
         <button
-          onClick={() => setDensity((d) => d === "compact" ? "comfortable" : "compact")}
-          title={density === "compact" ? "Density: Compact (klik → Comfortable)" : "Density: Comfortable (klik → Compact)"}
-          className="flex items-center gap-1 rounded border px-2 py-1 text-xs opacity-70 hover:opacity-100 transition-all"
+          onClick={() => setDensity((d) => d === "compact" ? "comfortable" : d === "comfortable" ? "spacious" : "compact")}
+          title={`Density: ${density === "compact" ? "Compact" : density === "comfortable" ? "Comfortable" : "Spacious"} (klik → ganti)`}
+          className="flex items-center gap-1 rounded border px-2 py-1 text-xs opacity-70 hover:opacity-100 transition-all capitalize"
           style={{ background: "var(--card)", borderColor: "var(--border)" }}
         >
           <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
             {density === "compact"
               ? <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 5.25h16.5M3.75 9h16.5m-16.5 3.75h16.5m-16.5 3.75h16.5M3.75 20.25h16.5" />
-              : <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />}
+              : density === "comfortable"
+                ? <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+                : <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 7.5h16.5m-16.5 9h16.5" />}
           </svg>
-          {density === "compact" ? "Compact" : "Normal"}
+          {density}
         </button>
         <div className="relative">
           <button
@@ -1019,7 +999,7 @@ export default function AuftraegePage() {
           onRowContextMenu={(e, a) => handleRowContextMenu(e, a)}
           rowAttrs={(a) => ({ "data-row-id": a.id })}
           density={density}
-          stickyLeftBase={40}
+          stickyLeftBase={44}
           focusId={focusedId}
           emptyState={
             <div className="py-24 text-center text-xs italic opacity-50">

@@ -93,7 +93,7 @@ function variantClasses(v: ToastItem["variant"]): string {
     case "delete": return "bg-red-500/15 border-red-500/40 text-red-800 dark:text-red-200";
     case "create": return "bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-200";
     case "info":
-    default:       return "bg-zinc-500/15 border-zinc-500/40 text-zinc-800 dark:text-zinc-200";
+    default:       return "bg-zinc-500/15 border-zinc-500/40 text-zinc-700 dark:text-zinc-300";
   }
 }
 

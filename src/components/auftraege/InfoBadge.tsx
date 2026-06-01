@@ -71,11 +71,11 @@ export default function InfoBadge({
         >
           <div
             className="text-xs px-2.5 py-1.5 rounded-md shadow-xl max-w-xs whitespace-normal leading-snug"
-            style={{ background: "#ffffff", border: "1px solid #d4d4d8", color: "#18181b" }}
+            style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
           >
             {content}
             {clicked && (
-              <div className="mt-1 pt-1 border-t text-[10px] opacity-50" style={{ borderColor: "#d4d4d8" }}>
+              <div className="mt-1 pt-1 border-t text-[10px] opacity-50" style={{ borderColor: "var(--border-subtle)" }}>
                 Esc / klik luar untuk tutup
               </div>
             )}

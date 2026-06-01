@@ -2,8 +2,14 @@
 
 /**
  * DataTable — TanStack Table v8 + TanStack Virtual v3
- * Grouped 2-row header, sticky columns, sort 3-state, row virtualization,
- * bulk select, dark mode via CSS variables.
+ *
+ * Desain: Linear/Notion-style data table
+ *  • Header super-group: background accent subtle, border-bottom tebal
+ *  • Header sub-column: background lebih terang, typography medium
+ *  • Rows: border hanya horizontal, hover smooth, no vertical grid lines
+ *  • Sticky columns: shadow separator di sisi kanan
+ *  • Sort: chevron modern, warna accent saat aktif
+ *  • Spacing: padding konsisten, row height nyaman
  */
 
 import { useEffect, useMemo, useRef } from "react";
@@ -28,8 +34,23 @@ export type DTColumn<T> = {
 
 export type SortState = { id: string; dir: "asc" | "desc" } | null;
 
-const DEFAULT_ROW_HEIGHT = 44;
 const VIRTUALIZE_THRESHOLD = 80;
+
+// Metrik ukuran PERSIS webapp ProjectTable (TableViewControls.DENSITY_CONFIG +
+// ROW_HEIGHT_BY_DENSITY). 3 mode density. py = padding vertikal sel data;
+// rowH = estimasi tinggi baris (px) untuk virtualisasi.
+export type Density = "compact" | "comfortable" | "spacious";
+const DENSITY_PY: Record<Density, string> = {
+  compact: "4px", comfortable: "8px", spacious: "14px",   // py-1 / py-2 / py-3.5
+};
+const DENSITY_ROW_H: Record<Density, number> = {
+  compact: 26, comfortable: 34, spacious: 46,
+};
+// Padding horizontal sel data & header = px-3 (webapp ProjectTable).
+const CELL_PX = "12px";
+const HEADER_PX = "12px";
+const HEADER_H = 30;            // h-[30px]
+const HEADER_FONT = "0.625rem"; // text-[10px]
 
 function emptiesLast(va: unknown, vb: unknown): number | null {
   const ea = va === null || va === undefined || va === "";
@@ -79,7 +100,7 @@ export default function DataTable<T>({
   onRowClick?: (row: T) => void;
   onRowContextMenu?: (e: React.MouseEvent, row: T) => void;
   rowAttrs?: (row: T) => Record<string, string>;
-  density?: "comfortable" | "compact";
+  density?: Density;
   rowHeight?: number;
   emptyState?: React.ReactNode;
   stickyLeftBase?: number;
@@ -135,7 +156,7 @@ export default function DataTable<T>({
   };
 
   // ── Virtualization ─────────────────────────────────────────────────────────
-  const rh = rowHeight ?? (density === "compact" ? 30 : DEFAULT_ROW_HEIGHT);
+  const rh = rowHeight ?? DENSITY_ROW_H[density];
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldVirtualize = rows.length > VIRTUALIZE_THRESHOLD;
 
@@ -146,7 +167,6 @@ export default function DataTable<T>({
     overscan: 10,
   });
 
-  // Jump-to-focus
   useEffect(() => {
     if (!focusId) return;
     const idx = rows.findIndex((r) => r.id === focusId);
@@ -179,6 +199,12 @@ export default function DataTable<T>({
     return map;
   }, [columns, stickyLeftBase]);
 
+  // Last pinned column id — gets the shadow separator
+  const lastPinnedId = useMemo(() => {
+    const pinned = columns.filter((c) => c.pin);
+    return pinned.length > 0 ? pinned[pinned.length - 1].id : null;
+  }, [columns]);
+
   const grouped = useMemo(() => columns.some((c) => c.group), [columns]);
   const groupSpans = useMemo(() => (grouped ? buildGroups(columns) : []), [grouped, columns]);
   const mergedIds = useMemo(
@@ -193,27 +219,60 @@ export default function DataTable<T>({
     [selectable, rows.length, selectedIds],
   );
 
-  const HEADER_BG = "var(--bg-subtle)";
-  const superCls = "border-b px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em]";
-  const subCls = "border-b px-3 py-2 text-[11px] font-semibold";
+  // ── Design tokens ──────────────────────────────────────────────────────────
+  // Super-header: lebih gelap, border-bottom tebal sebagai visual anchor
+  const SUPER_BG = "var(--bg-muted)";
+  // Sub-header: sedikit lebih terang dari super
+  const SUB_BG = "var(--bg-subtle)";
 
-  const thSticky = (id: string): React.CSSProperties =>
-    stickyLeft[id] !== undefined
-      ? { position: "sticky", left: stickyLeft[id], zIndex: 25, background: HEADER_BG }
-      : {};
+  // Sticky column shadow — separator visual antara frozen dan scrollable
+  const stickyColShadow = "4px 0 8px -2px rgba(0,0,0,0.08)";
 
-  function SortArrows({ id }: { id: string }) {
+  function thStickyStyle(id: string, bg: string): React.CSSProperties {
+    const isSticky = stickyLeft[id] !== undefined;
+    const isLast = id === lastPinnedId;
+    if (!isSticky) return {};
+    return {
+      position: "sticky",
+      left: stickyLeft[id],
+      zIndex: 25,
+      background: bg,
+      ...(isLast ? { boxShadow: stickyColShadow } : {}),
+    };
+  }
+
+  function tdStickyStyle(id: string, bg: string): React.CSSProperties {
+    const isSticky = stickyLeft[id] !== undefined;
+    const isLast = id === lastPinnedId;
+    if (!isSticky) return {};
+    return {
+      position: "sticky",
+      left: stickyLeft[id],
+      zIndex: 4,
+      background: bg,
+      ...(isLast ? { boxShadow: stickyColShadow } : {}),
+    };
+  }
+
+  // Sort indicator — chevron style
+  function SortChevron({ id }: { id: string }) {
     const active = sort?.id === id;
     const dir = sort?.dir;
-    return (
-      <span className={`inline-flex flex-col leading-[0] transition-opacity ${active ? "opacity-100 text-[#f5a524]" : "opacity-40"}`}>
-        <svg className={`h-2.5 w-2.5 ${active && dir === "asc" ? "text-[#f5a524]" : "text-current"}`} viewBox="0 0 10 6" fill="currentColor">
-          <path d="M5 0L10 6H0L5 0Z" />
+    if (!active) {
+      return (
+        <svg className="h-3.5 w-3.5 opacity-25 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 15L12 18.75 15.75 15m-7.5-6L12 5.25 15.75 9" />
         </svg>
-        <svg className={`h-2.5 w-2.5 ${active && dir === "desc" ? "text-[#f5a524]" : "text-current"}`} viewBox="0 0 10 6" fill="currentColor">
-          <path d="M5 6L0 0H10L5 6Z" />
-        </svg>
-      </span>
+      );
+    }
+    return dir === "asc" ? (
+      <svg className="h-3.5 w-3.5 shrink-0" style={{ color: "#f5a524" }} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
+      </svg>
+    ) : (
+      <svg className="h-3.5 w-3.5 shrink-0" style={{ color: "#f5a524" }} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+      </svg>
     );
   }
 
@@ -221,52 +280,120 @@ export default function DataTable<T>({
   return (
     <div className="h-full overflow-auto" ref={scrollRef}>
       <table
-        className={`w-full ${density === "compact" ? "[&_tbody_td]:!py-1" : ""}`}
-        style={{ borderCollapse: "separate", borderSpacing: 0, width: "max-content", minWidth: "100%" }}
+        style={{
+          borderCollapse: "separate",
+          borderSpacing: 0,
+          width: "max-content",
+          minWidth: "100%",
+          fontSize: "0.75rem", // text-xs base (webapp ProjectTable)
+        }}
       >
-        {/* ── THEAD ── */}
-        <thead className="sticky top-0 z-10" style={{ background: HEADER_BG }}>
+        {/* ════════════════════════════════════════════════════════════════
+            THEAD — 2-row grouped header
+            Row 1 (super): group labels, darker bg, thick bottom border
+            Row 2 (sub):   column labels, sortable, lighter bg
+        ════════════════════════════════════════════════════════════════ */}
+        <thead className="sticky top-0 z-20">
           {grouped ? (
             <>
-              {/* Super-header row */}
-              <tr style={{ background: HEADER_BG }}>
+              {/* ── Row 1: Super-headers ── */}
+              <tr>
+                {/* Checkbox — spans 2 rows */}
                 {selectable && (
-                  <th rowSpan={2} className="border-b px-3 align-middle"
-                    style={{ borderColor: "var(--border)", background: HEADER_BG, width: 40, minWidth: 40, maxWidth: 40, position: "sticky", left: 0, zIndex: 25 }}>
-                    <input type="checkbox" checked={allSelected}
+                  <th
+                    rowSpan={2}
+                    style={{
+                      background: SUPER_BG,
+                      borderBottom: "2px solid var(--border)",
+                      width: 40, minWidth: 40, maxWidth: 40,
+                      position: "sticky", left: 0, zIndex: 26,
+                      padding: "0 12px",
+                      verticalAlign: "middle",
+                      boxShadow: lastPinnedId ? undefined : stickyColShadow,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
                       onChange={(e) => onToggleSelectAll?.(e.target.checked)}
-                      className="cursor-pointer accent-[#f5a524]" aria-label="Select all" />
+                      className="cursor-pointer accent-[#f5a524]"
+                      aria-label="Select all"
+                    />
                   </th>
                 )}
+
                 {groupSpans.map((gs) => {
                   const col = columns.find((c) => c.id === gs.firstId);
                   const sortableHere = gs.mergeVertically && (col?.sortable ?? false);
                   const isSorted = sort?.id === gs.firstId;
+                  const stickyStyle = thStickyStyle(gs.firstId, SUPER_BG);
+                  const isPin = stickyLeft[gs.firstId] !== undefined;
+
                   return (
-                    <th key={gs.firstId} colSpan={gs.span} rowSpan={gs.mergeVertically ? 2 : 1}
+                    <th
+                      key={gs.firstId}
+                      colSpan={gs.span}
+                      rowSpan={gs.mergeVertically ? 2 : 1}
                       onClick={sortableHere ? () => handleSort(gs.firstId) : undefined}
-                      className={`${superCls} ${gs.mergeVertically ? "text-center align-middle" : "text-left"} ${sortableHere ? "cursor-pointer" : ""}`}
-                      style={{ borderColor: "var(--border)", color: isSorted ? "#f5a524" : "var(--text-secondary)", ...thSticky(gs.firstId) }}>
+                      style={{
+                        background: SUPER_BG,
+                        borderBottom: gs.mergeVertically ? "2px solid var(--border)" : "1px solid var(--border)",
+                        borderRight: isPin ? undefined : "1px solid var(--border-subtle)",
+                        color: isSorted ? "#f5a524" : "var(--text-muted)",
+                        height: HEADER_H,
+                        fontSize: HEADER_FONT,
+                        fontWeight: 500,
+                        letterSpacing: "0.025em",
+                        textTransform: "uppercase",
+                        padding: `0 ${HEADER_PX}`,
+                        textAlign: "center",
+                        verticalAlign: "middle",
+                        cursor: sortableHere ? "pointer" : "default",
+                        whiteSpace: "nowrap",
+                        ...stickyStyle,
+                      }}
+                    >
                       <span className="inline-flex items-center gap-1">
                         {gs.group}
-                        {sortableHere && <SortArrows id={gs.firstId} />}
+                        {sortableHere && <SortChevron id={gs.firstId} />}
                       </span>
                     </th>
                   );
                 })}
               </tr>
-              {/* Sub-header row */}
-              <tr style={{ background: HEADER_BG }}>
+
+              {/* ── Row 2: Sub-headers ── */}
+              <tr>
                 {columns.filter((c) => !mergedIds.has(c.id)).map((col) => {
                   const isSorted = sort?.id === col.id;
+                  const stickyStyle = thStickyStyle(col.id, SUB_BG);
                   return (
-                    <th key={col.id}
+                    <th
+                      key={col.id}
                       onClick={col.sortable ? () => handleSort(col.id) : undefined}
-                      className={`${subCls} text-left ${col.sortable ? "cursor-pointer" : ""}`}
-                      style={{ borderColor: "var(--border)", background: HEADER_BG, color: isSorted ? "#f5a524" : "var(--text-secondary)", width: col.width, minWidth: col.width, maxWidth: col.width, ...thSticky(col.id) }}>
-                      <span className="inline-flex items-center gap-1">
+                      style={{
+                        background: SUB_BG,
+                        borderBottom: "2px solid var(--border)",
+                        color: isSorted ? "#f5a524" : "var(--text-secondary)",
+                        height: HEADER_H,
+                        fontSize: HEADER_FONT,
+                        fontWeight: 400,
+                        letterSpacing: "0.02em",
+                        padding: `0 ${HEADER_PX}`,
+                        textAlign: "left",
+                        verticalAlign: "middle",
+                        width: col.width,
+                        minWidth: col.width,
+                        maxWidth: col.width,
+                        cursor: col.sortable ? "pointer" : "default",
+                        whiteSpace: "nowrap",
+                        userSelect: "none",
+                        ...stickyStyle,
+                      }}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
                         {col.header || col.group}
-                        {col.sortable && <SortArrows id={col.id} />}
+                        {col.sortable && <SortChevron id={col.id} />}
                       </span>
                     </th>
                   );
@@ -274,24 +401,53 @@ export default function DataTable<T>({
               </tr>
             </>
           ) : (
-            <tr style={{ background: HEADER_BG }}>
+            /* ── Flat header (no groups) ── */
+            <tr>
               {selectable && (
-                <th className="border-b px-3 py-3 align-middle" style={{ borderColor: "var(--border)", width: 40 }}>
-                  <input type="checkbox" checked={allSelected}
+                <th style={{
+                  background: SUB_BG,
+                  borderBottom: "2px solid var(--border)",
+                  width: 44, minWidth: 44, maxWidth: 44,
+                  padding: "0 12px",
+                  verticalAlign: "middle",
+                }}>
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
                     onChange={(e) => onToggleSelectAll?.(e.target.checked)}
-                    className="cursor-pointer accent-[#f5a524]" aria-label="Select all" />
+                    className="cursor-pointer accent-[#f5a524]"
+                    aria-label="Select all"
+                  />
                 </th>
               )}
               {columns.map((col) => {
                 const isSorted = sort?.id === col.id;
                 return (
-                  <th key={col.id}
+                  <th
+                    key={col.id}
                     onClick={col.sortable ? () => handleSort(col.id) : undefined}
-                    className={`px-4 py-3 text-xs font-semibold uppercase ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.sortable ? "cursor-pointer" : ""}`}
-                    style={{ borderBottom: "1px solid var(--border)", color: isSorted ? "#f5a524" : "var(--text-muted)", width: col.width, ...thSticky(col.id) }}>
-                    <span className="inline-flex items-center gap-1">
+                    style={{
+                      background: SUB_BG,
+                      borderBottom: "2px solid var(--border)",
+                      color: isSorted ? "#f5a524" : "var(--text-muted)",
+                      height: HEADER_H,
+                      fontSize: HEADER_FONT,
+                      fontWeight: 500,
+                      letterSpacing: "0.025em",
+                      textTransform: "uppercase",
+                      padding: `0 ${HEADER_PX}`,
+                      textAlign: col.align === "right" ? "right" : col.align === "center" ? "center" : "left",
+                      verticalAlign: "middle",
+                      width: col.width,
+                      cursor: col.sortable ? "pointer" : "default",
+                      userSelect: "none",
+                      whiteSpace: "nowrap",
+                      ...thStickyStyle(col.id, SUB_BG),
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
                       {col.header}
-                      {col.sortable && <SortArrows id={col.id} />}
+                      {col.sortable && <SortChevron id={col.id} />}
                     </span>
                   </th>
                 );
@@ -300,7 +456,13 @@ export default function DataTable<T>({
           )}
         </thead>
 
-        {/* ── TBODY ── */}
+        {/* ════════════════════════════════════════════════════════════════
+            TBODY — virtualized rows
+            • No vertical borders (cleaner, modern)
+            • Thin horizontal separator only
+            • Hover: subtle background shift
+            • Sticky cells inherit row background
+        ════════════════════════════════════════════════════════════════ */}
         <tbody>
           {padTop > 0 && (
             <tr aria-hidden="true">
@@ -313,15 +475,8 @@ export default function DataTable<T>({
             const row = r.original;
             const idx = shouldVirtualize ? vItems[i].index : i;
             const id = r.id;
-            const bg = rowBackground?.(row, idx);
+            const bg = rowBackground?.(row, idx) ?? (idx % 2 === 0 ? "var(--bg-elevated)" : "var(--bg-subtle)");
             const isSel = !!selectedIds?.has(id);
-
-            const stickyTd = (left: number): React.CSSProperties => ({
-              position: "sticky",
-              left,
-              zIndex: 5,
-              background: bg ?? "var(--bg-elevated)",
-            });
 
             return (
               <tr
@@ -330,14 +485,23 @@ export default function DataTable<T>({
                 {...(rowAttrs?.(row) ?? {})}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 onContextMenu={onRowContextMenu ? (e) => onRowContextMenu(e, row) : undefined}
-                style={bg ? { backgroundColor: bg } : undefined}
-                className={`${onRowClick ? "cursor-pointer" : ""} transition-colors ${rowClassName?.(row, idx) ?? ""}`}
+                style={{ backgroundColor: bg }}
+                className={`group transition-colors duration-75 ${onRowClick ? "cursor-pointer" : ""} ${rowClassName?.(row, idx) ?? ""}`}
               >
+                {/* Checkbox cell */}
                 {selectable && (
                   <td
-                    className="border-r border-t px-3 py-3 text-center"
-                    style={{ borderColor: "var(--border)", width: 40, minWidth: 40, maxWidth: 40, ...stickyTd(0) }}
                     onClick={(e) => e.stopPropagation()}
+                    style={{
+                      position: "sticky",
+                      left: 0,
+                      zIndex: 4,
+                      background: bg,
+                      width: 40, minWidth: 40, maxWidth: 40,
+                      padding: "0 12px",
+                      textAlign: "center",
+                      borderBottom: "1px solid var(--border-subtle)",
+                    }}
                   >
                     <input
                       type="checkbox"
@@ -348,17 +512,28 @@ export default function DataTable<T>({
                     />
                   </td>
                 )}
+
+                {/* Data cells */}
                 {r.getVisibleCells().map((cell) => {
                   const col = columns.find((c) => c.id === cell.column.id);
                   if (!col) return null;
-                  const sticky = col.pin && stickyLeft[col.id] !== undefined;
-                  const base: React.CSSProperties = sticky
-                    ? { borderColor: "var(--border)", width: col.width, minWidth: col.width, maxWidth: col.width, ...stickyTd(stickyLeft[col.id]) }
-                    : { width: col.width, minWidth: col.width, maxWidth: col.width };
-                  const cls = sticky ? "border-r border-t " : "";
-                  const align = col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
+                  const isPin = col.pin && stickyLeft[col.id] !== undefined;
+                  const align = col.align === "right" ? "right" : col.align === "center" ? "center" : "left";
+                  const padding = `${DENSITY_PY[density]} ${CELL_PX}`;
+
                   return (
-                    <td key={cell.id} className={`${cls}px-4 py-3 ${align}`} style={base}>
+                    <td
+                      key={cell.id}
+                      style={{
+                        width: col.width,
+                        minWidth: col.width,
+                        maxWidth: col.width,
+                        padding,
+                        textAlign: align,
+                        borderBottom: "1px solid var(--border-subtle)",
+                        ...(isPin ? tdStickyStyle(col.id, bg) : {}),
+                      }}
+                    >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   );

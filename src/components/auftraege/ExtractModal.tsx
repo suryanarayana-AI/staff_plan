@@ -695,7 +695,10 @@ export default function ExtractModal({
                                   onClick={() => void handleLookupKoord(e.id)}
                                   disabled={lookupBusyId === e.id}
                                   title="Lookup koordinator berdasarkan hours (set sebagai pilihan awal)"
-                                  className="shrink-0 px-2 py-1 rounded text-xs bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600 disabled:opacity-50 transition-colors"
+                                  className="shrink-0 px-2 py-1 rounded text-xs disabled:opacity-50 transition-colors"
+                                  style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
+                                  onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-subtle)"; }}
+                                  onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
                                 >
                                   {lookupBusyId === e.id ? "…" : "Lookup"}
                                 </button>
@@ -868,7 +871,10 @@ function ColorPickerPopover({
         <button
           onClick={onRegenerate}
           title="Generate warna unik baru (otomatis menjauhi warna terpakai)"
-          className="text-[10px] px-2 py-0.5 rounded bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600"
+          className="text-[10px] px-2 py-0.5 rounded transition-colors"
+          style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
+          onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-subtle)"; }}
+          onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
         >
           ↻ Acak unik
         </button>

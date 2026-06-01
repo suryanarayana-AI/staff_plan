@@ -154,7 +154,8 @@ export default function MultiStaffPicker({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama / jabatan…"
-              className="w-full px-2 py-1.5 text-xs bg-zinc-50 dark:bg-zinc-800 border-b border-[var(--border)] outline-none shrink-0"
+              className="w-full px-2 py-1.5 text-xs border-b border-[var(--border)] outline-none shrink-0"
+              style={{ background: "var(--bg-subtle)", color: "var(--input-text)" }}
             />
             <div className="overflow-y-auto flex-1">
               {loading ? (
@@ -173,9 +174,11 @@ export default function MultiStaffPicker({
                       type="button"
                       onClick={() => toggle(s.name)}
                       className={[
-                        "w-full px-2 py-1 text-left text-xs flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors",
+                        "w-full px-2 py-1 text-left text-xs flex items-center gap-2 transition-colors",
                         checked ? "bg-[#f5a524]/10" : "",
                       ].join(" ")}
+                      onMouseEnter={e => { if (!checked) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+                      onMouseLeave={e => { if (!checked) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
                     >
                       <span className="w-3 text-[#f5a524] shrink-0">{checked ? "✓" : ""}</span>
                       <span className="font-medium">{s.name}</span>
