@@ -6,6 +6,9 @@
 
 /* ── Global theme tokens ── */
 :root {
+  /* % mix rowColor → bg-elevated saat compute tint baris tabel. Light mode
+     butuh % LEBIH BESAR karena dasar (putih) terang. Port webapp --row-tint-mix. */
+  --row-tint-mix:    38%;
   --bg-page:         #f9fafb;
   --bg-sidebar:      #ffffff;
   --bg-elevated:     #ffffff;
@@ -31,6 +34,8 @@
 }
 
 .dark {
+  /* Dark mode: % lebih kecil supaya tint tidak terlalu pekat di atas dasar gelap. */
+  --row-tint-mix:    22%;
   --bg-page:         #0f1117;
   --bg-sidebar:      #1a1d27;
   --bg-elevated:     #1e2130;

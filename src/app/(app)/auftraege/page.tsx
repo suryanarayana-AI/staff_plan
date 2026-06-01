@@ -15,9 +15,12 @@ import {
   compareAuftrag,
   getDefaultSort,
   sortStorageKey,
+  isSortable,
+  getColumnType,
 } from "@/lib/auftragSort";
 import { columnsForStatus, STICKY_KEYS, type Col } from "@/lib/auftragColumns";
 import { copyRowsForExcel, type CopyRow } from "@/lib/clipboardCopy";
+import DataTable, { type DTColumn } from "@/components/DataTable";
 import ExtractModal from "@/components/auftraege/ExtractModal";
 import {
   pushAction,
@@ -26,31 +29,12 @@ import {
 } from "@/lib/undoStore";
 import UndoRedoButtons from "@/components/auftraege/UndoRedoButtons";
 
-// ── Virtual scrolling constants (port webapp ProjectTable) ──────────────────────
-// Estimasi tinggi baris per density (px). Sedikit conservative supaya buffer
-// cukup; off-by-2px tidak break scroll. compact: py-1, comfortable: py-3.
-const ROW_HEIGHT_BY_DENSITY: Record<"comfortable" | "compact", number> = {
-  compact: 30,
-  comfortable: 44,
-};
-// Di bawah threshold ini render semua native (overhead virtualisasi > benefit).
-const VIRTUALIZE_THRESHOLD = 100;
-// Buffer row di atas/bawah viewport supaya scroll smooth, tidak flash.
-const VIRTUAL_BUFFER_ROWS = 8;
-
 // ── Constants ──────────────────────────────────────────────────────────────────
 
-// Kolom yang bisa di-toggle visibility (bulk select, auftragNr, datenToAsia,
-// status, actions selalu tampil karena critical untuk navigasi/sort).
-const TOGGLEABLE_COLS: { key: string; label: string; group: string }[] = [
-  { key: "projektname",     label: "Project",     group: "PROJECT INFO" },
-  { key: "coordinator",     label: "Coordinator", group: "KOORDINATOR" },
-  { key: "bereichsleitung", label: "Bereichs",    group: "ORDER" },
-  { key: "format",          label: "Format",      group: "ORDER" },
-  { key: "hoursTotal",      label: "Hours",       group: "HOURS" },
-  { key: "highlightInfo",   label: "Highlight",   group: "HIGHLIGHT INFO" },
-  { key: "completedAt",     label: "Selesai",     group: "TANGGAL SELESAI" },
-];
+// Catatan: visibilitas kolom kini di-derive dari config kolom penuh
+// (columnsForStatus) di menu "Kolom" — SEMUA kolom bisa di-toggle kecuali
+// sticky NO + NAMA (wajib), sama dengan webapp TableViewControls. Tidak ada
+// lagi subset hardcoded.
 
 // Status workflow aligned dengan webapp (lihat webapp/web/src/lib/status.ts):
 //   AUFTRAG → PROJECT_INFO → READY → ON_PROCESS → NILAI_STAFF → SELESAI
@@ -60,7 +44,7 @@ const TOGGLEABLE_COLS: { key: string; label: string; group: string }[] = [
 const TABS = [
   { key: "AUFTRAG",          label: "Auftrag"        },
   { key: "PROJECT_INFO",     label: "Project Info"   },
-  { key: "READY",            label: "Project Ready"  },
+  { key: "READY",            label: "Ready"  },
   { key: "ON_PROCESS",       label: "On Process"     },
   { key: "NILAI_STAFF",      label: "Nilai Staff"    },
   { key: "SELESAI",          label: "Selesai"        },
@@ -83,7 +67,7 @@ const STATUS_BADGE: Record<string, string> = {
 const STATUS_LABEL: Record<string, string> = {
   AUFTRAG:          "Auftrag",
   PROJECT_INFO:     "Project Info",
-  READY:            "Project Ready",
+  READY:            "Ready",
   ON_PROCESS:       "On Process",
   NILAI_STAFF:      "Nilai Staff",
   SELESAI:          "Selesai",
@@ -99,6 +83,20 @@ function fmtDate(d: string | null | undefined): string {
 function toInputDate(d: string | null | undefined): string {
   if (!d) return "";
   try { return format(new Date(d), "yyyy-MM-dd"); } catch { return ""; }
+}
+
+/**
+ * Nilai koordinator placeholder dari PDF Auftrag Jerman (belum ditugaskan):
+ * "XXX" / "XX" / "N.N." / "TBD" / "-" / "?". Diperlakukan sebagai KOSONG supaya
+ * tidak tampil di kolom Koordinator (webapp tidak menampilkan placeholder ini).
+ * Menangani juga data lama yang terlanjur tersimpan coordinator="XXX".
+ */
+function isPlaceholderName(v: string | null | undefined): boolean {
+  const t = (v ?? "").trim().toUpperCase();
+  return t === "" || t === "-" || t === "?" || t === "N.N." || t === "NN" || t === "TBD" || /^X+$/.test(t);
+}
+function koordOf(a: Auftrag): string {
+  return isPlaceholderName(a.coordinator) ? "" : a.coordinator;
 }
 
 function isOvertime(a: Auftrag)   { return a.hoursTotal > 0 && a.timeNeeded > a.hoursTotal; }
@@ -131,37 +129,6 @@ function isLateAny(a: Auftrag): boolean {
   return isOvertime(a) || isOverdate(a) || isMissedDeadline(a) || isDeadlineTomorrow(a) || isPiLate(a);
 }
 
-// ── Config-driven grouped header (replika webapp ProjectTable) ──────────────────
-type GroupSpan = { group: string; span: number; mergeVertically: boolean; soleKey: string | null; firstKey: string };
-function buildGroups(cols: Col[]): { groupSpans: GroupSpan[]; mergedKeys: Set<string> } {
-  const groupSpans: GroupSpan[] = [];
-  for (const col of cols) {
-    const g = col.group || col.label;
-    const last = groupSpans.at(-1);
-    if (last?.group === g) { last.span += 1; last.soleKey = null; }
-    else groupSpans.push({ group: g, span: 1, mergeVertically: false, soleKey: String(col.key), firstKey: String(col.key) });
-  }
-  // Single-col group dengan sub-label kosong → merge vertikal (super rowSpan=2).
-  for (const gs of groupSpans) {
-    if (gs.span === 1 && gs.soleKey) {
-      const col = cols.find((c) => String(c.key) === gs.soleKey);
-      gs.mergeVertically = !col?.label;
-    }
-  }
-  const mergedKeys = new Set<string>();
-  for (const gs of groupSpans) if (gs.mergeVertically && gs.soleKey) mergedKeys.add(gs.soleKey);
-  return { groupSpans, mergedKeys };
-}
-// Sticky-left offset per kolom frozen (checkbox 40px → auftragNr 40 → projektname 184).
-const STICKY_LEFT: Record<string, number> = { auftragNr: 40, projektname: 184 };
-function kelebihanColor(budget: number, needed: number) {
-  if (budget === 0) return "opacity-40";
-  const sisa = budget - needed;
-  if (sisa < 0) return "text-red-600 font-semibold";
-  if (sisa / budget < 0.1) return "text-amber-600 font-semibold";
-  return "text-emerald-600 font-semibold";
-}
-
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function AuftraegePage() {
@@ -180,10 +147,6 @@ export default function AuftraegePage() {
   const [showLateOnly,       setShowLateOnly]       = useState(false);
   const [density,            setDensity]            = useState<"comfortable" | "compact">("comfortable");
   const [extractOpen,        setExtractOpen]        = useState(false);
-  // Virtual scrolling: track scroll position + viewport height dari container.
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const [scrollTop,          setScrollTop]          = useState(0);
-  const [viewportH,          setViewportH]          = useState(600);
   const [savingId,           setSavingId]           = useState<string | null>(null);
   const [sortField,          setSortField]          = useState<string>(getDefaultSort("AUFTRAG").field);
   const [sortDir,            setSortDir]            = useState<"asc" | "desc">(getDefaultSort("AUFTRAG").dir);
@@ -261,7 +224,7 @@ export default function AuftraegePage() {
   const allFormats = useMemo(() =>
     [...new Set(auftraege.map((a) => a.format).filter(Boolean))].sort(), [auftraege]);
   const allCoordinators = useMemo(() =>
-    [...new Set(auftraege.map((a) => a.coordinator || a.projektleitung).filter(Boolean))].sort(), [auftraege]);
+    [...new Set(auftraege.map((a) => koordOf(a)).filter(Boolean))].sort(), [auftraege]);
 
   const filtered = useMemo(() => {
     let list = auftraege.filter((a) => a.status === activeTab);
@@ -275,10 +238,24 @@ export default function AuftraegePage() {
     }
     if (filters.coordinator.length > 0) {
       const set = new Set(filters.coordinator);
-      list = list.filter((a) => set.has(a.coordinator) || set.has(a.projektleitung));
+      list = list.filter((a) => set.has(koordOf(a)));
     }
     if (filters.docType) {
       list = list.filter((a) => (a.docType || "auftrag") === filters.docType);
+    }
+    // Filter rentang TO BALI (datenToAsia). toBaliFrom/To = ISO yyyy-mm-dd.
+    // Baris tanpa datenToAsia di-exclude saat range aktif (sama dengan webapp).
+    if (filters.toBaliFrom || filters.toBaliTo) {
+      const fromMs = filters.toBaliFrom ? new Date(filters.toBaliFrom + "T00:00:00").getTime() : null;
+      const toMs   = filters.toBaliTo   ? new Date(filters.toBaliTo   + "T23:59:59").getTime() : null;
+      list = list.filter((a) => {
+        if (!a.datenToAsia) return false;
+        const t = new Date(a.datenToAsia).getTime();
+        if (isNaN(t)) return false;
+        if (fromMs !== null && t < fromMs) return false;
+        if (toMs !== null && t > toMs) return false;
+        return true;
+      });
     }
     if (showLateOnly) {
       list = list.filter(isLateAny);
@@ -300,64 +277,156 @@ export default function AuftraegePage() {
     piLate:   filtered.filter(isPiLate).length,
   }), [filtered]);
 
+  // `sorted` = order kanonik (compareAuftrag) — dipakai copy-Excel & select-all.
+  // DataTable me-render + virtualisasi (sort internal idempotent dgn ini).
   const sorted = useMemo(() => {
     if (!sortField) return filtered;
     return [...filtered].sort((a, b) => compareAuftrag(a, b, sortField, sortDir));
   }, [filtered, sortField, sortDir]);
-
-  // ── Virtual scrolling (port pola webapp ProjectTable) ──────────────────────
-  // Render hanya baris di viewport + buffer kecil. Untuk dataset kecil
-  // (≤ threshold) skip virtualisasi. Pakai spacer-row approach supaya tetap
-  // <table> semantic (tidak break sticky thead / sticky kolom).
-  const rowHeight = ROW_HEIGHT_BY_DENSITY[density];
-  const virtualWindow = useMemo(() => {
-    if (sorted.length <= VIRTUALIZE_THRESHOLD) {
-      return { enabled: false, startIdx: 0, endIdx: sorted.length, topSpacer: 0, bottomSpacer: 0 };
-    }
-    const startIdx = Math.max(0, Math.floor(scrollTop / rowHeight) - VIRTUAL_BUFFER_ROWS);
-    const visibleCount = Math.ceil(viewportH / rowHeight) + VIRTUAL_BUFFER_ROWS * 2;
-    const endIdx = Math.min(sorted.length, startIdx + visibleCount);
-    return {
-      enabled: true,
-      startIdx,
-      endIdx,
-      topSpacer: startIdx * rowHeight,
-      bottomSpacer: (sorted.length - endIdx) * rowHeight,
-    };
-  }, [sorted.length, scrollTop, viewportH, rowHeight]);
-
-  // Baris yang benar-benar di-render (window). Simpan absolute index untuk
-  // zebra striping + jump-to-focus.
-  const windowedRows = useMemo(
-    () => sorted.slice(virtualWindow.startIdx, virtualWindow.endIdx),
-    [sorted, virtualWindow.startIdx, virtualWindow.endIdx],
-  );
 
   // Kolom config-driven (replika webapp) per status, di-filter hiddenCols.
   const tableCols = useMemo(
     () => columnsForStatus(activeTab).filter((c) => !hiddenCols.has(String(c.key))),
     [activeTab, hiddenCols],
   );
-  const { groupSpans, mergedKeys } = useMemo(() => buildGroups(tableCols), [tableCols]);
 
-  // Klik header (3-state cycle): kolom belum aktif → asc; asc → desc; desc →
-  // reset ke default per-status. Persist per status ke localStorage supaya
-  // tidak nyangkut antar tab + ingat pilihan setelah reload.
-  const handleSort = useCallback((field: string) => {
-    let next: { field: string; dir: "asc" | "desc" };
-    if (sortField !== field) {
-      next = { field, dir: "asc" };
-    } else if (sortDir === "asc") {
-      next = { field, dir: "desc" };
-    } else {
-      next = getDefaultSort(activeTab); // desc → reset
-    }
-    setSortField(next.field);
-    setSortDir(next.dir);
-    try {
-      localStorage.setItem(sortStorageKey(activeTab), JSON.stringify(next));
-    } catch { /* ignore */ }
-  }, [sortField, sortDir, activeTab]);
+  // Nilai sort per kolom (untuk DataTable sortingFn): date→Date, number→Number,
+  // string→string; empty→null (di-handle empties-last oleh DataTable). Setara
+  // compareAuftrag.
+  const sortValueOf = useCallback((col: Col, a: Auftrag): string | number | Date | null => {
+    const v = (a as unknown as Record<string, unknown>)[String(col.key)];
+    if (v === null || v === undefined || v === "") return null;
+    const t = getColumnType(String(col.key));
+    if (t === "date") { const d = new Date(String(v)); return isNaN(d.getTime()) ? null : d; }
+    if (t === "number") { const n = Number(v); return isNaN(n) ? null : n; }
+    return String(v);
+  }, []);
+
+  // Kolom DataTable (tanstack) — di-derive dari tableCols + sel khusus.
+  const dtColumns = useMemo<DTColumn<Auftrag>[]>(() => {
+    return tableCols.map((col): DTColumn<Auftrag> => {
+      const key = String(col.key);
+      const common = {
+        id: key,
+        header: col.label,              // "" untuk single-col group → merge vertikal
+        group: col.group,
+        width: col.width,
+        pin: STICKY_KEYS.has(key),
+        sortable: isSortable(activeTab, key),
+        sortValue: (a: Auftrag) => sortValueOf(col, a),
+      };
+      if (key === "auftragNr") {
+        return { ...common, cell: (a) => {
+          const overtime = isOvertime(a), missed = isMissedDeadline(a), tomorrow = isDeadlineTomorrow(a), piLate = isPiLate(a);
+          return (
+            <div className="flex items-center gap-2">
+              {overtime ? <span className="h-2 w-2 shrink-0 rounded-full bg-red-500 animate-pulse" title="Overtime" />
+                : missed ? <span className="h-2 w-2 shrink-0 rounded-full bg-red-400 animate-pulse" title="Deadline lewat" />
+                : tomorrow ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400 animate-pulse" title="Deadline besok" />
+                : piLate ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-300" title={`PI terlambat ${piLateDays(a)}h`} />
+                : <span className="h-2 w-2 shrink-0" />}
+              <span className={`font-mono text-sm font-semibold ${savingId === a.id ? "opacity-50" : ""}`} style={{ color: "var(--text-primary)" }}>{a.auftragNr}</span>
+              {a.auftragPdfPath && (
+                <a href={a.auftragPdfPath} target="_blank" rel="noreferrer" title="Auftrag PDF" onClick={(e) => e.stopPropagation()} className="hover:text-[#f5a524]" style={{ color: "var(--text-disabled)" }}><PdfIcon /></a>
+              )}
+              {a.projectInfoPdfPath && (
+                <a href={a.projectInfoPdfPath} target="_blank" rel="noreferrer" title="Project Info PDF" onClick={(e) => e.stopPropagation()} className="text-violet-300 hover:text-violet-600"><PdfIcon /></a>
+              )}
+            </div>
+          );
+        } };
+      }
+      if (key === "projektname") {
+        return { ...common, cell: (a) => (
+          <span className="text-sm font-medium truncate block" style={{ color: "var(--text-primary)", maxWidth: (col.width ?? 100) - 16 }} title={a.projektname}>
+            {a.projektname || <span style={{ color: "var(--text-disabled)", fontWeight: "normal" }}>–</span>}
+          </span>
+        ) };
+      }
+      if (key === "coordinator") {
+        return { ...common, cell: (a) => (
+          <span className="text-sm truncate block" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 16 }} title={koordOf(a)}>
+            {koordOf(a) || <span style={{ color: "var(--text-disabled)" }}>–</span>}
+          </span>
+        ) };
+      }
+      if (key === "datenToAsia") {
+        return { ...common, align: "center", cell: (a) => {
+          if (!a.datenToAsia) return <span style={{ color: "var(--text-disabled)" }}>–</span>;
+          if (isMissedDeadline(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-red-500" /><span className="font-mono text-sm font-semibold text-red-600">{fmtDate(a.datenToAsia)}</span></span>;
+          if (isDeadlineTomorrow(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" /><span className="font-mono text-sm font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span></span>;
+          if (isPiLate(a)) return <span className="inline-flex items-center gap-1"><span className="font-mono text-sm font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span><span className="rounded bg-amber-500/20 px-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">+{piLateDays(a)}d</span></span>;
+          return <span className="font-mono text-sm" style={{ color: "var(--text-secondary)" }}>{fmtDate(a.datenToAsia)}</span>;
+        } };
+      }
+      if (key === "hoursTotal") {
+        return { ...common, align: "right", cell: (a) => {
+          const overtime = isOvertime(a);
+          return (
+            <div className="flex flex-col items-end gap-0.5">
+              <span className={`font-mono text-sm font-semibold ${overtime ? "text-red-600" : ""}`} style={!overtime ? { color: "var(--text-secondary)" } : {}}>
+                {a.hoursTotal > 0 ? `${a.hoursTotal}h` : <span style={{ color: "var(--text-disabled)" }}>–</span>}
+              </span>
+              <div className="flex gap-1">
+                {overtime && <span className="rounded text-[10px] font-bold leading-none px-1 py-0.5 bg-red-500/20 text-red-700 dark:text-red-300">OT</span>}
+                {activeTab !== "AUFTRAG" && isOverdate(a) && <span className="rounded text-[10px] font-bold leading-none px-1 py-0.5 bg-orange-500/20 text-orange-700 dark:text-orange-300">OD</span>}
+              </div>
+            </div>
+          );
+        } };
+      }
+      if (key === "highlightInfo") {
+        return { ...common, cell: (a) => a.highlightInfo ? (
+          <span className="inline-flex items-center gap-1 truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300" style={{ maxWidth: (col.width ?? 100) - 16 }} title={a.highlightInfo}>
+            <svg className="h-2.5 w-2.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0-10.36L2.697 16.126c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0z" /></svg>
+            <span className="truncate">{a.highlightInfo}</span>
+          </span>
+        ) : <span style={{ color: "var(--text-disabled)" }} className="text-xs">–</span> };
+      }
+      if (key === "completedAt") {
+        return { ...common, align: "center", cell: (a) => a.completedAt ? (
+          <span className="inline-flex items-center gap-1 font-mono text-xs text-emerald-700 dark:text-emerald-400">
+            <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
+            {fmtDate(a.completedAt)}
+          </span>
+        ) : <span className="font-mono text-xs" style={{ color: "var(--text-disabled)" }}>–</span> };
+      }
+      // Generic by type
+      const align: "left" | "center" | "right" = col.type === "number" ? "right" : (col.type === "date" || col.type === "boolean") ? "center" : "left";
+      return { ...common, align, cell: (a) => {
+        const raw = a[col.key as keyof Auftrag];
+        if (col.type === "boolean") return raw ? <span className="text-emerald-600 font-bold">✓</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
+        if (col.type === "date") { const v = raw as string | null; return v ? <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{fmtDate(v)}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>; }
+        if (col.type === "number") return (raw !== null && raw !== undefined && Number(raw) !== 0) ? <span className="font-mono text-sm" style={{ color: "var(--text-secondary)" }}>{String(raw)}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
+        const s = raw === null || raw === undefined ? "" : String(raw);
+        return s ? <span className="text-xs truncate block" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 16 }} title={s}>{s}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
+      } };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tableCols, activeTab, savingId, sortValueOf]);
+
+  // Background + className per baris (untuk DataTable rowBackground/rowClassName).
+  const tintBg = (c: string, pct?: string) => `color-mix(in srgb, ${c} ${pct ?? "var(--row-tint-mix)"}, var(--bg-elevated))`;
+  const rowBackground = useCallback((a: Auftrag, idx: number): string => {
+    if (a.id === focusedId) return tintBg("#f5a524", "calc(var(--row-tint-mix) + 20%)");
+    if (a.id === selectedId) return tintBg("#f5a524");
+    if (a.rowColor) return tintBg(a.rowColor);
+    return idx % 2 === 0 ? "var(--bg-elevated)" : "var(--bg-subtle)";
+  }, [focusedId, selectedId]);
+  const rowClassNameFn = useCallback((a: Auftrag): string => {
+    const ring = a.id === focusedId ? "ring-2 ring-inset ring-[#f5a524]"
+      : a.id === selectedId ? "ring-1 ring-inset ring-[#f5a524]/60" : "hover:brightness-95";
+    const border = a.id === focusedId ? "border-l-[3px] border-l-amber-500"
+      : isOvertime(a) ? "border-l-[3px] border-l-red-500"
+      : isMissedDeadline(a) ? "border-l-[3px] border-l-red-400"
+      : isDeadlineTomorrow(a) ? "border-l-[3px] border-l-amber-400"
+      : isPiLate(a) ? "border-l-[3px] border-l-amber-300"
+      : "border-l-[3px] border-l-transparent";
+    return `group ${ring} ${border}`;
+  }, [focusedId, selectedId]);
+
+  // (Sort header di-handle DataTable via onSortChange → update sortField/Dir +
+  //  persist localStorage. Lihat invocation DataTable di bawah.)
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
 
@@ -506,15 +575,15 @@ export default function AuftraegePage() {
         datenToAsia: a.datenToAsia ?? null,
         datenFromAsia: a.datenFromAsia ?? null,
         hoursTotal: a.hoursTotal ?? 0,
-        coordinator: a.coordinator || a.projektleitung || "",
+        coordinator: koordOf(a),
         rowColor: a.rowColor ?? null,
       }));
     if (rows.length === 0) return;
     const ok = await copyRowsForExcel(rows, activeTab);
     if (ok) {
-      setInfoMessage(`${rows.length} baris disalin — paste (Ctrl+V) di Excel. Warna baris ikut tersalin.`);
+      setInfoMessage(`✓ ${rows.length} baris tersalin — paste (Ctrl+V) di Excel`);
     } else {
-      setError("Gagal menyalin ke clipboard. Browser mungkin memblokir akses.");
+      setError("✕ Gagal menyalin ke clipboard");
     }
   }, [sorted, activeTab]);
 
@@ -550,31 +619,6 @@ export default function AuftraegePage() {
 
   // Clear selection + reset render cap saat ganti tab.
   useEffect(() => { setSelectedIds(new Set()); }, [activeTab]);
-
-  // Scroll + resize observer untuk virtual scrolling. Throttle scroll via rAF
-  // supaya tidak re-render > 60fps.
-  useEffect(() => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    setViewportH(el.clientHeight);
-    let rafId: number | null = null;
-    function onScroll() {
-      if (rafId !== null) return;
-      rafId = requestAnimationFrame(() => {
-        if (el) setScrollTop(el.scrollTop);
-        rafId = null;
-      });
-    }
-    function onResize() { if (el) setViewportH(el.clientHeight); }
-    el.addEventListener("scroll", onScroll, { passive: true });
-    const ro = new ResizeObserver(onResize);
-    ro.observe(el);
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      ro.disconnect();
-      if (rafId !== null) cancelAnimationFrame(rafId);
-    };
-  }, []);
 
   // Persist toggle "Hanya Late".
   useEffect(() => {
@@ -679,36 +723,13 @@ export default function AuftraegePage() {
     window.history.replaceState(null, "", url.pathname + (url.search || ""));
   }, [auftraege]);
 
-  // ── Jump & highlight: ketika focusedId di-set (dari palette), scroll ke
-  //    baris itu di tabel + clear highlight setelah 2.8 detik.
-  //    Untuk virtualized list, baris target mungkin belum ter-render → set
-  //    scrollTop = index × rowHeight dulu supaya masuk window, baru rAF×2 +
-  //    scrollIntoView untuk presisi (port pola webapp).
+  // ── Jump & highlight: scroll ke baris ditangani DataTable (prop focusId);
+  //    di sini cukup clear highlight setelah 2.8 detik.
   useEffect(() => {
     if (!focusedId) return;
-    const idx = sorted.findIndex((a) => a.id === focusedId);
-    const el = scrollContainerRef.current;
-    if (idx >= 0 && el) {
-      const target = Math.max(0, idx * rowHeight - el.clientHeight / 3);
-      el.scrollTop = target;
-      setScrollTop(target); // sync agar virtual window langsung include baris
-    }
-    let raf1 = 0, raf2 = 0;
-    raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLElement>(`[data-row-id="${focusedId}"]`)
-          ?.scrollIntoView({ block: "center", behavior: "smooth" });
-      });
-    });
     const t = setTimeout(() => setFocusedId(null), 2800);
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-      clearTimeout(t);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusedId, activeTab, sorted, rowHeight]);
+    return () => clearTimeout(t);
+  }, [focusedId]);
 
   // ── Render ───────────────────────────────────────────────────────────────────
   if (loading) return (
@@ -807,31 +828,31 @@ export default function AuftraegePage() {
 
       {/* ── Banners ── */}
       {error && (
-        <div className="mb-3 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+        <div className="mb-3 flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
           {error}
           <button onClick={() => setError("")} className="ml-4 text-xs text-red-400 hover:text-red-600 underline">Dismiss</button>
         </div>
       )}
       {infoMessage && (
-        <div className="mb-3 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+        <div className="mb-3 flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-700 dark:text-emerald-300">
           {infoMessage}
           <button onClick={() => setInfoMessage("")} className="ml-4 text-xs text-emerald-400 hover:text-emerald-600 underline">Dismiss</button>
         </div>
       )}
       {activeTab === "AUFTRAG" && lateSummary.missed > 0 && (
-        <div className="mb-2 flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-800">
+        <div className="mb-2 flex items-center gap-3 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm font-semibold text-red-800 dark:text-red-200">
           <span className="h-2 w-2 shrink-0 rounded-full bg-red-500 animate-pulse" />
           {lateSummary.missed} Auftrag melewati deadline kirim ke Bali — Project Info belum diterima
         </div>
       )}
       {activeTab === "AUFTRAG" && lateSummary.tomorrow > 0 && lateSummary.missed === 0 && (
-        <div className="mb-2 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800">
+        <div className="mb-2 flex items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-800 dark:text-amber-200">
           <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400 animate-pulse" />
           {lateSummary.tomorrow} Auftrag deadline To Bali besok — pastikan Project Info sudah siap
         </div>
       )}
       {activeTab === "PROJECT_INFO" && lateSummary.piLate > 0 && (
-        <div className="mb-2 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800">
+        <div className="mb-2 flex items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-800 dark:text-amber-200">
           <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
           {lateSummary.piLate} Project Info terlambat diterima setelah deadline Auftrag
         </div>
@@ -905,7 +926,7 @@ export default function AuftraegePage() {
             </svg>
             Kolom
             {hiddenCols.size > 0 && (
-              <span className="rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-bold text-amber-700">
+              <span className="rounded-full bg-amber-500/20 px-1.5 py-px text-[10px] font-bold text-amber-700 dark:text-amber-300">
                 {hiddenCols.size}
               </span>
             )}
@@ -920,35 +941,43 @@ export default function AuftraegePage() {
                 <div className="px-2 py-1 text-[10px] uppercase tracking-wider opacity-50">
                   Tampilkan kolom
                 </div>
-                {TOGGLEABLE_COLS.filter((c) => {
-                  // Hide options yang tidak relevan untuk tab aktif
-                  if (c.key === "highlightInfo" && activeTab === "AUFTRAG") return false;
-                  if (c.key === "completedAt" && activeTab !== "SELESAI") return false;
-                  return true;
-                }).map((c) => {
-                  const visible = !hiddenCols.has(c.key);
-                  return (
-                    <label
-                      key={c.key}
-                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-[var(--background)] transition-colors"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={visible}
-                        onChange={() => toggleCol(c.key)}
-                        className="cursor-pointer accent-[#f5a524]"
-                      />
-                      <span className={visible ? "" : "opacity-50"}>{c.label}</span>
-                      <span className="ml-auto text-[9px] opacity-40">{c.group}</span>
-                    </label>
-                  );
-                })}
+                {/* Semua kolom (kecuali sticky NO + NAMA yang wajib) bisa
+                    di-toggle — derive dari config kolom per tab, sama dengan
+                    webapp TableViewControls (bukan subset 7 hardcoded). */}
+                <div className="max-h-72 overflow-y-auto">
+                  {columnsForStatus(activeTab).map((c) => {
+                    const key = String(c.key);
+                    const locked = STICKY_KEYS.has(key); // auftragNr + projektname = wajib
+                    const visible = !hiddenCols.has(key);
+                    const labelText = c.label || c.group || key;
+                    return (
+                      <label
+                        key={key}
+                        className={`flex items-center gap-2 rounded px-2 py-1 text-xs transition-colors ${
+                          locked ? "opacity-40 cursor-not-allowed" : "cursor-pointer hover:bg-[var(--background)]"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={visible}
+                          disabled={locked}
+                          onChange={() => toggleCol(key)}
+                          className="cursor-pointer accent-[#f5a524]"
+                        />
+                        <span className={visible ? "" : "opacity-50"}>{labelText}</span>
+                        {locked
+                          ? <span className="ml-auto text-[9px] opacity-50">wajib</span>
+                          : <span className="ml-auto text-[9px] opacity-40">{c.group}</span>}
+                      </label>
+                    );
+                  })}
+                </div>
                 {hiddenCols.size > 0 && (
                   <>
                     <div className="my-1 border-t" style={{ borderColor: "var(--border)" }} />
                     <button
                       onClick={() => setHiddenCols(new Set())}
-                      className="w-full rounded px-2 py-1 text-left text-xs text-blue-600 hover:bg-[var(--background)] transition-colors"
+                      className="w-full rounded px-2 py-1 text-left text-xs text-[#f5a524] hover:bg-[var(--background)] transition-colors"
                     >
                       Reset (tampilkan semua)
                     </button>
@@ -969,336 +998,35 @@ export default function AuftraegePage() {
           Pakai border-separate + border-spacing-0 supaya per-cell border bisa
           render dengan benar (border-collapse buggy dengan rowSpan + sticky). */}
       <div className="card min-h-0 flex-1 overflow-hidden">
-        <div ref={scrollContainerRef} className="h-full overflow-auto">
-          {/* density=compact → kecilkan padding vertical semua td via arbitrary variant */}
-          <table className={`w-full ${density === "compact" ? "[&_tbody_td]:!py-1" : ""}`} style={{ borderCollapse: "separate", borderSpacing: 0 }}>
-            <thead className="sticky top-0 z-10" style={{ background: "var(--background)" }}>
-              {/* Webapp grouped header pattern (ProjectTable.tsx) — di-adapt
-                  ke struktur staff_plan:
-                  • Multi-col groups (PROJECT INFO, ORDER) → super-header
-                    colSpan di row 1, sub-header label di row 2
-                  • Single-col groups (KOORDINATOR, TO BALI, HOURS, HIGHLIGHT
-                    INFO, TANGGAL SELESAI, STATUS) → rowSpan=2, label di tengah
-                  • Setiap cell punya border-r (lewat CSS scoped .auftraege-app)
-                    untuk grid lines visible
-                  • Background sedikit beda antar row utk visual hierarchy */}
-              {(() => {
-                // Style helpers — DRY supaya konsisten antar cell
-                const superBg = "var(--bg-subtle)";
-                const superCls = "border-b px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em]";
-                const subCls   = "border-b px-3 py-2 text-[11px] font-semibold normal-case tracking-normal";
-
-                return (
-                  <>
-                    {/* ── Row 1: super-headers (config-driven, replika webapp) ── */}
-                    <tr style={{ background: superBg }}>
-                      {/* Checkbox utility — rowSpan=2, sticky-left (frozen corner) */}
-                      <th rowSpan={2} className="border-b px-3 align-middle" style={{ borderColor: "var(--border)", background: "var(--background)", width: 40, minWidth: 40, maxWidth: 40, position: "sticky", left: 0, zIndex: 25 }}>
-                        <input
-                          type="checkbox"
-                          checked={sorted.length > 0 && sorted.every((a) => selectedIds.has(a.id))}
-                          onChange={(e) => {
-                            if (e.target.checked) setSelectedIds(new Set(sorted.map((a) => a.id)));
-                            else setSelectedIds(new Set());
-                          }}
-                          className="cursor-pointer accent-blue-600"
-                          aria-label="Select all"
-                        />
-                      </th>
-                      {groupSpans.map((gs, gi) => {
-                        const sortableHere = gs.mergeVertically && !!gs.soleKey;
-                        const isSorted = sortableHere && sortField === gs.soleKey;
-                        const stickyGroup = STICKY_KEYS.has(gs.firstKey);
-                        const stickyStyle: React.CSSProperties = stickyGroup
-                          ? { position: "sticky", left: STICKY_LEFT[gs.firstKey] ?? 0, zIndex: 25, background: superBg }
-                          : { background: superBg };
-                        return (
-                          <th key={gi} colSpan={gs.span} rowSpan={gs.mergeVertically ? 2 : 1}
-                            onClick={sortableHere ? () => handleSort(gs.soleKey!) : undefined}
-                            className={`${superCls} ${gs.mergeVertically ? "text-center align-middle" : "text-left"} ${sortableHere ? "cursor-pointer" : ""} ${isSorted ? "text-[#f5a524]" : ""}`}
-                            style={{ borderColor: "var(--border)", color: isSorted ? "#f5a524" : "var(--text-secondary)", ...stickyStyle }}>
-                            <span className="inline-flex items-center gap-1">
-                              {gs.group}
-                              {sortableHere && <SortIcon field={gs.soleKey!} active={sortField} dir={sortDir} />}
-                            </span>
-                          </th>
-                        );
-                      })}
-                    </tr>
-
-                    {/* ── Row 2: sub-headers untuk kolom non-merged ── */}
-                    <tr style={{ background: "var(--background)" }}>
-                      {tableCols.filter((c) => !mergedKeys.has(String(c.key))).map((col) => {
-                        const key = String(col.key);
-                        const sticky = STICKY_KEYS.has(key);
-                        const isSorted = sortField === key;
-                        return (
-                          <th key={key}
-                            onClick={() => handleSort(key)}
-                            className={`${subCls} text-left cursor-pointer ${isSorted ? "text-[#f5a524]" : ""}`}
-                            style={{ borderColor: "var(--border)", background: "var(--background)", color: isSorted ? "#f5a524" : "var(--text-secondary)", width: col.width, minWidth: col.width, maxWidth: col.width, ...(sticky ? { position: "sticky", left: STICKY_LEFT[key] ?? 0, zIndex: 25 } : {}) }}>
-                            <span className="inline-flex items-center gap-1">
-                              {col.label || col.group}
-                              <SortIcon field={key} active={sortField} dir={sortDir} />
-                            </span>
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </>
-                );
-              })()}
-            </thead>
-            <tbody>
-              {/* Top spacer — tinggi = jumlah baris di atas viewport × rowHeight,
-                  supaya tinggi scroll total benar (scrollbar akurat). */}
-              {virtualWindow.enabled && virtualWindow.topSpacer > 0 && (
-                <tr aria-hidden="true">
-                  <td colSpan={tableCols.length + 1} style={{ height: virtualWindow.topSpacer, padding: 0, border: 0 }} />
-                </tr>
-              )}
-              {windowedRows.map((a, localIdx) => {
-                // Absolute index di `sorted` — untuk zebra striping yang konsisten
-                // walau window bergeser.
-                const idx = virtualWindow.startIdx + localIdx;
-                const overtime    = isOvertime(a);
-                const overdateRow = isOverdate(a);
-                const missed      = isMissedDeadline(a);
-                const tomorrow    = isDeadlineTomorrow(a);
-                const piLate      = isPiLate(a);
-                const lateDays    = piLateDays(a);
-                const isSaving    = savingId === a.id;
-                const isSelected  = selectedId === a.id;
-                const isFocused   = a.id === focusedId; // highlight sementara hasil klik palette
-                const isDetailRow = activeTab !== "AUFTRAG";
-
-                // Background efektif row — dipakai sticky-left cells supaya
-                // konten yang ter-scroll di bawahnya tidak tembus. Cocokkan
-                // dengan logika bg <tr>: selected > rowColor > zebra.
-                const rowBg = isFocused
-                  ? "#fde68a"
-                  : isSelected
-                  ? "var(--nav-active-bg)"
-                  : (a.rowColor || (idx % 2 === 0 ? "var(--bg-elevated)" : "var(--bg-subtle)"));
-                // Style sticky-left untuk frozen block (checkbox + No + Nama).
-                const stickyTd = (left: number): React.CSSProperties => ({
-                  position: "sticky", left, zIndex: 5, background: rowBg,
-                });
-
-                let toBaliDisplay: React.ReactNode;
-                if (!a.datenToAsia) {
-                  toBaliDisplay = <span style={{ color: "var(--text-disabled)" }}>–</span>;
-                } else if (missed) {
-                  toBaliDisplay = (
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-                      <span className="font-semibold text-red-600">{fmtDate(a.datenToAsia)}</span>
-                    </span>
-                  );
-                } else if (tomorrow) {
-                  toBaliDisplay = (
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                      <span className="font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span>
-                    </span>
-                  );
-                } else if (piLate) {
-                  toBaliDisplay = (
-                    <span className="inline-flex items-center gap-1">
-                      <span className="font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span>
-                      <span className="rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-700">+{lateDays}d</span>
-                    </span>
-                  );
-                } else {
-                  toBaliDisplay = (
-                    <span style={{ color: "var(--text-secondary)" }}>{fmtDate(a.datenToAsia)}</span>
-                  );
-                }
-
-                return (
-                  <tr key={a.id}
-                    data-row-id={a.id}
-                    onClick={() => setSelectedId(isSelected ? null : a.id)}
-                    onContextMenu={(e) => handleRowContextMenu(e, a)}
-                    style={
-                      isFocused
-                        ? { backgroundColor: "#fde68a" }
-                        : isSelected
-                          ? { backgroundColor: "var(--nav-active-bg)" }
-                          : a.rowColor
-                            ? { backgroundColor: a.rowColor }
-                            : idx % 2 === 0
-                              ? { backgroundColor: "var(--bg-elevated)" }
-                              : { backgroundColor: "var(--bg-subtle)" }
-                    }
-                    className={`group cursor-pointer transition-colors ${
-                      isFocused
-                        ? "ring-2 ring-inset ring-amber-500"
-                        : isSelected
-                          ? "ring-1 ring-inset ring-blue-400"
-                          : "hover:brightness-95"
-                    } ${
-                      isFocused
-                        ? "border-l-[3px] border-l-amber-500"
-                        : overtime  ? "border-l-[3px] border-l-red-500"
-                        : missed  ? "border-l-[3px] border-l-red-400"
-                        : tomorrow ? "border-l-[3px] border-l-amber-400"
-                        : piLate  ? "border-l-[3px] border-l-amber-300"
-                        : "border-l-[3px] border-l-transparent"
-                    }`}>
-
-                    {/* Bulk select checkbox — sticky-left (frozen block) */}
-                    <td className="border-r border-t px-3 py-3 text-center" style={{ borderColor: "var(--border)", width: 40, minWidth: 40, maxWidth: 40, ...stickyTd(0) }} onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(a.id)}
-                        onChange={() => toggleSelect(a.id)}
-                        className="cursor-pointer accent-blue-600"
-                        aria-label={`Pilih ${a.auftragNr}`}
-                      />
-                    </td>
-
-                    {/* ── Data cells — config-driven (replika webapp), urutan + grouping
-                          sesuai columnsForStatus. Special cells: auftragNr (sticky +
-                          indicators + PDF), projektname (sticky), datenToAsia (late),
-                          hoursTotal (OT/OD), highlightInfo, completedAt, video. ── */}
-                    {tableCols.map((col) => {
-                      const key = String(col.key);
-                      const sticky = STICKY_KEYS.has(key);
-                      const baseStyle: React.CSSProperties = sticky
-                        ? { borderColor: "var(--border)", width: col.width, minWidth: col.width, maxWidth: col.width, ...stickyTd(STICKY_LEFT[key] ?? 0) }
-                        : { width: col.width, minWidth: col.width, maxWidth: col.width };
-                      const stickyCls = sticky ? "border-r border-t " : "";
-
-                      if (key === "auftragNr") {
-                        return (
-                          <td key={key} className={`${stickyCls}px-4 py-3`} style={baseStyle}>
-                            <div className="flex items-center gap-2">
-                              {overtime  ? <span className="h-2 w-2 shrink-0 rounded-full bg-red-500 animate-pulse" title="Overtime" />
-                                : missed   ? <span className="h-2 w-2 shrink-0 rounded-full bg-red-400 animate-pulse" title="Deadline lewat" />
-                                : tomorrow ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400 animate-pulse" title="Deadline besok" />
-                                : piLate   ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-300" title={`PI terlambat ${lateDays}h`} />
-                                : <span className="h-2 w-2 shrink-0" />}
-                              <span className={`font-mono text-sm font-semibold ${isSaving ? "opacity-50" : ""}`} style={{ color: "var(--text-primary)" }}>{a.auftragNr}</span>
-                              {a.auftragPdfPath && (
-                                <a href={a.auftragPdfPath} target="_blank" rel="noreferrer" title="Auftrag PDF"
-                                  onClick={(e) => e.stopPropagation()} className="hover:text-blue-500" style={{ color: "var(--text-disabled)" }}><PdfIcon /></a>
-                              )}
-                              {a.projectInfoPdfPath && (
-                                <a href={a.projectInfoPdfPath} target="_blank" rel="noreferrer" title="Project Info PDF"
-                                  onClick={(e) => e.stopPropagation()} className="text-violet-300 hover:text-violet-600"><PdfIcon /></a>
-                              )}
-                            </div>
-                          </td>
-                        );
-                      }
-                      if (key === "projektname") {
-                        return (
-                          <td key={key} className={`${stickyCls}px-4 py-3`} style={baseStyle}>
-                            <span className="text-sm font-medium truncate block" style={{ color: "var(--text-primary)", maxWidth: col.width - 16 }} title={a.projektname}>
-                              {a.projektname || <span style={{ color: "var(--text-disabled)", fontWeight: "normal" }}>–</span>}
-                            </span>
-                          </td>
-                        );
-                      }
-                      if (key === "coordinator") {
-                        return (
-                          <td key={key} className="px-4 py-3" style={baseStyle}>
-                            <span className="text-sm truncate block" style={{ color: "var(--text-secondary)", maxWidth: col.width - 16 }} title={a.coordinator || a.projektleitung}>
-                              {a.coordinator || a.projektleitung || <span style={{ color: "var(--text-disabled)" }}>–</span>}
-                            </span>
-                          </td>
-                        );
-                      }
-                      if (key === "datenToAsia") {
-                        return <td key={key} className="px-4 py-3 text-center font-mono text-sm" style={baseStyle}>{toBaliDisplay}</td>;
-                      }
-                      if (key === "hoursTotal") {
-                        return (
-                          <td key={key} className="px-4 py-3 text-right" style={baseStyle}>
-                            <div className="flex flex-col items-end gap-0.5">
-                              <span className={`font-mono text-sm font-semibold ${overtime ? "text-red-600" : ""}`} style={!overtime ? { color: "var(--text-secondary)" } : {}}>
-                                {a.hoursTotal > 0 ? `${a.hoursTotal}h` : <span style={{ color: "var(--text-disabled)" }}>–</span>}
-                              </span>
-                              <div className="flex gap-1">
-                                {overtime && <span className="rounded text-[10px] font-bold leading-none px-1 py-0.5 bg-red-100 text-red-600">OT</span>}
-                                {isDetailRow && overdateRow && <span className="rounded text-[10px] font-bold leading-none px-1 py-0.5 bg-orange-100 text-orange-600">OD</span>}
-                              </div>
-                            </div>
-                          </td>
-                        );
-                      }
-                      if (key === "highlightInfo") {
-                        return (
-                          <td key={key} className="px-4 py-3" style={baseStyle}>
-                            {a.highlightInfo ? (
-                              <span className="inline-flex items-center gap-1 truncate rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700" style={{ maxWidth: col.width - 16 }} title={a.highlightInfo}>
-                                <svg className="h-2.5 w-2.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0-10.36L2.697 16.126c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0z" />
-                                </svg>
-                                <span className="truncate">{a.highlightInfo}</span>
-                              </span>
-                            ) : <span style={{ color: "var(--text-disabled)" }} className="text-xs">–</span>}
-                          </td>
-                        );
-                      }
-                      if (key === "completedAt") {
-                        return (
-                          <td key={key} className="px-4 py-3 text-center font-mono text-xs" style={baseStyle}>
-                            {a.completedAt ? (
-                              <span className="inline-flex items-center gap-1 text-emerald-700">
-                                <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-                                </svg>
-                                {fmtDate(a.completedAt)}
-                              </span>
-                            ) : <span style={{ color: "var(--text-disabled)" }}>–</span>}
-                          </td>
-                        );
-                      }
-
-                      // ── Generic cells by type ──
-                      const raw = a[col.key as keyof Auftrag];
-                      let content: React.ReactNode;
-                      let alignCls = "text-left";
-                      if (col.type === "boolean") {
-                        content = raw ? <span className="text-emerald-600 font-bold">✓</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
-                        alignCls = "text-center";
-                      } else if (col.type === "date") {
-                        const v = raw as string | null;
-                        content = v ? <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{fmtDate(v)}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
-                        alignCls = "text-center";
-                      } else if (col.type === "number") {
-                        content = (raw !== null && raw !== undefined && Number(raw) !== 0)
-                          ? <span className="font-mono text-sm" style={{ color: "var(--text-secondary)" }}>{String(raw)}</span>
-                          : <span style={{ color: "var(--text-disabled)" }}>–</span>;
-                        alignCls = "text-right";
-                      } else {
-                        const s = raw === null || raw === undefined ? "" : String(raw);
-                        content = s
-                          ? <span className="text-xs truncate block" style={{ color: "var(--text-secondary)", maxWidth: col.width - 16 }} title={s}>{s}</span>
-                          : <span style={{ color: "var(--text-disabled)" }}>–</span>;
-                      }
-                      return <td key={key} className={`px-4 py-3 ${alignCls}`} style={baseStyle}>{content}</td>;
-                    })}
-                  </tr>
-                );
-              })}
-              {/* Bottom spacer — tinggi = jumlah baris di bawah viewport × rowHeight. */}
-              {virtualWindow.enabled && virtualWindow.bottomSpacer > 0 && (
-                <tr aria-hidden="true">
-                  <td colSpan={tableCols.length + 1} style={{ height: virtualWindow.bottomSpacer, padding: 0, border: 0 }} />
-                </tr>
-              )}
-            </tbody>
-          </table>
-
-          {filtered.length === 0 && (
+        <DataTable<Auftrag>
+          data={sorted}
+          columns={dtColumns}
+          rowKey={(a) => a.id}
+          sort={{ id: sortField, dir: sortDir }}
+          onSortChange={(s) => {
+            const next = s ? { field: s.id, dir: s.dir } : getDefaultSort(activeTab);
+            setSortField(next.field);
+            setSortDir(next.dir);
+            try { localStorage.setItem(sortStorageKey(activeTab), JSON.stringify(next)); } catch { /* ignore */ }
+          }}
+          selectable
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
+          onToggleSelectAll={(checked) => setSelectedIds(checked ? new Set(sorted.map((a) => a.id)) : new Set())}
+          rowBackground={rowBackground}
+          rowClassName={rowClassNameFn}
+          onRowClick={(a) => setSelectedId(selectedId === a.id ? null : a.id)}
+          onRowContextMenu={(e, a) => handleRowContextMenu(e, a)}
+          rowAttrs={(a) => ({ "data-row-id": a.id })}
+          density={density}
+          stickyLeftBase={40}
+          focusId={focusedId}
+          emptyState={
             <div className="py-24 text-center text-xs italic opacity-50">
-              Belum ada order di <span className="font-medium not-italic opacity-80">{TABS.find(t => t.key === activeTab)?.label}</span>.
+              Belum ada order di <span className="font-medium not-italic opacity-80">{TABS.find((t) => t.key === activeTab)?.label}</span>.
             </div>
-          )}
-        </div>
+          }
+        />
       </div>
 
       {/* Tutup content padding wrapper */}
@@ -1372,6 +1100,10 @@ export default function AuftraegePage() {
       <ExtractModal
         open={extractOpen}
         onClose={() => setExtractOpen(false)}
+        // docType default ikut sheet aktif: tab AUFTRAG → "auftrag", tab lain
+        // (Project Info/Ready/On Process/Nilai Staff/Selesai) → "project_info"
+        // supaya hasil extract masuk ke status yang sesuai, bukan selalu Auftrag.
+        defaultDocType={activeTab === "AUFTRAG" ? "auftrag" : "project_info"}
         onSaved={async ({ created, updated, deleted, failed }) => {
           // Refresh data — modal yang putuskan kapan menutup (kalau ada
           // peringatan/skipped, modal tetap terbuka menampilkan laporan).
@@ -1409,18 +1141,5 @@ function PdfIcon() {
     <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
       <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
     </svg>
-  );
-}
-function SortIcon({ field, active, dir }: { field: string; active: string; dir: "asc" | "desc" }) {
-  const isActive = active === field;
-  return (
-    <span className={`inline-flex flex-col leading-[0] transition-opacity ${isActive ? "opacity-100 text-blue-500" : "opacity-40"}`}>
-      <svg className={`h-2.5 w-2.5 ${isActive && dir === "asc" ? "text-blue-500" : "text-current"}`} viewBox="0 0 10 6" fill="currentColor">
-        <path d="M5 0L10 6H0L5 0Z" />
-      </svg>
-      <svg className={`h-2.5 w-2.5 ${isActive && dir === "desc" ? "text-blue-500" : "text-current"}`} viewBox="0 0 10 6" fill="currentColor">
-        <path d="M5 6L0 0H10L5 6Z" />
-      </svg>
-    </span>
   );
 }

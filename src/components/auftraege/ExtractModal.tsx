@@ -23,6 +23,7 @@ import ComboboxInput from "./ComboboxInput";
 import MultiStaffPicker from "./MultiStaffPicker";
 import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor, PROJECT_COLOR_PALETTE } from "@/lib/colors";
+import { AUFTRAG_COLUMNS, PROJECT_INFO_COLUMNS, type Col } from "@/lib/auftragColumns";
 
 type Extracted = Record<string, unknown>;
 
@@ -52,35 +53,36 @@ type DuplicateInfo = {
   rowColor: string | null;
 };
 
-type FieldDef = { key: string; label: string; type: "text" | "number" | "date" | "combobox"; options?: readonly string[] };
+type FieldDef = { key: string; label: string; type: "text" | "number" | "date" | "combobox" | "boolean"; options?: readonly string[] };
 
-const CORE_FIELDS: FieldDef[] = [
-  { key: "auftragNr",       label: "Auftrag No",  type: "text" },
-  { key: "projektname",     label: "Nama Proyek", type: "text" },
-  { key: "projektort",      label: "Ort",         type: "text" },
-  { key: "bereichsleitung", label: "Bereichs",    type: "text" },
-  { key: "coordinator",     label: "Koordinator", type: "text" },
-  { key: "format",          label: "Format",      type: "text" },
-  { key: "lod",             label: "LOD",         type: "text" },
-  { key: "datenToAsia",     label: "To Bali",     type: "date" },
-  { key: "datenFromAsia",   label: "From Bali",   type: "date" },
-  { key: "datenabgabe",     label: "To Customer", type: "date" },
-  { key: "tanggalMulai",    label: "Tgl Mulai",   type: "date" },
-  { key: "hoursTotal",      label: "Hours",       type: "number" },
-  { key: "collum",          label: "Collum",      type: "number" },
-  { key: "timeNeeded",      label: "Time Needed", type: "number" },
-  { key: "kelebihan",       label: "Kelebihan",   type: "number" },
-  { key: "titelblat",       label: "Titelblat",   type: "text" },
-];
-const SPEC_FIELDS: FieldDef[] = [
-  { key: "specialistAtap",     label: "Atap",         type: "combobox", options: SPECIALIST_OPTIONS.specialistAtap },
-  { key: "specialistFenster",  label: "Jendela/Pintu",type: "combobox", options: SPECIALIST_OPTIONS.specialistFenster },
-  { key: "specialistUmgebung", label: "Umgebung",     type: "combobox", options: SPECIALIST_OPTIONS.specialistUmgebung },
-  { key: "specialistTangga",   label: "Tangga",       type: "combobox", options: SPECIALIST_OPTIONS.specialistTangga },
-  { key: "specialistStahl",    label: "Stahl",        type: "combobox", options: SPECIALIST_OPTIONS.specialistStahl },
-  { key: "specialistPipa",     label: "Pipa",         type: "combobox", options: SPECIALIST_OPTIONS.specialistPipa },
-  { key: "specialistLantai",   label: "Lantai",       type: "combobox", options: SPECIALIST_OPTIONS.specialistLantai },
-];
+/**
+ * Derive field preview extract LANGSUNG dari config kolom tabel
+ * (AUFTRAG_COLUMNS / PROJECT_INFO_COLUMNS) — sama persis dengan webapp
+ * ExtractPDFModal. Tujuan: jumlah & isi form SELALU match dengan kolom tabel
+ * docType yang dipilih. Sebelumnya hardcoded CORE+SPEC yang tidak sinkron
+ * dengan tabel Project Info (kurang overtime/overdate/hotlink/ket).
+ *
+ * Mapping Col.type → FieldDef.type. Kolom specialist (punya entry di
+ * SPECIALIST_OPTIONS) jadi combobox dengan preset. Label = sub-header kolom,
+ * atau nama group untuk single-col group.
+ */
+function fieldsFromColumns(cols: Col[]): FieldDef[] {
+  return cols.map((c) => {
+    const key = String(c.key);
+    const label = c.label || c.group || key;
+    const specOpts = SPECIALIST_OPTIONS[key];
+    if (specOpts) return { key, label, type: "combobox", options: specOpts };
+    const type: FieldDef["type"] =
+      c.type === "date" ? "date" :
+      c.type === "number" ? "number" :
+      c.type === "boolean" ? "boolean" :
+      "text";
+    return { key, label, type };
+  });
+}
+
+const AUFTRAG_FIELDS = fieldsFromColumns(AUFTRAG_COLUMNS);
+const PROJECT_INFO_FIELDS = fieldsFromColumns(PROJECT_INFO_COLUMNS);
 
 function toInputDate(v: unknown): string {
   if (!v || typeof v !== "string") return "";
@@ -98,15 +100,22 @@ type SaveSummary = {
 };
 
 export default function ExtractModal({
-  open, onClose, onSaved,
+  open, onClose, onSaved, defaultDocType = "auftrag",
 }: {
   open: boolean;
   onClose: () => void;
   onSaved: (summary: SaveSummary) => void;
+  /** docType default untuk file baru — ikut sheet yang sedang aktif. Saat user
+   *  extract dari tab Project Info/Ready/dst., default ke "project_info" supaya
+   *  hasil simpan masuk ke PROJECT_INFO, bukan AUFTRAG. Port webapp. */
+  defaultDocType?: "auftrag" | "project_info";
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Entry id yang sudah di-auto-expand/collapse sekali — supaya toggle manual
+  // user tidak ditimpa oleh efek auto-default.
+  const autoHandledRef = useRef<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
 
@@ -275,12 +284,12 @@ export default function ExtractModal({
     const newEntries: Entry[] = pdfs.map((file) => ({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       file,
-      docType: "auftrag",
+      docType: defaultDocType, // ikut sheet aktif (Project Info → project_info)
       state: "parsing",
     }));
     setEntries((prev) => [...prev, ...newEntries]);
     for (const e of newEntries) void parseFile(e);
-  }, [parseFile]);
+  }, [parseFile, defaultDocType]);
 
   function updateField(id: string, key: string, value: unknown) {
     setEntries((prev) => prev.map((e) => e.id === id ? { ...e, data: { ...e.data, [key]: value } } : e));
@@ -327,14 +336,38 @@ export default function ExtractModal({
     );
   }
   function toggleExpand(id: string) {
+    autoHandledRef.current.add(id); // user override → jangan auto-atur lagi
     setExpanded((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   }
+
+  // Auto-expand/collapse default (port webapp): saat sebuah entry selesai parse
+  // dan status duplikat-nya sudah diketahui, entry NON-duplikat di-EXPAND
+  // (tampilkan field) dan entry duplikat-real di-COLLAPSE (tampilkan notice
+  // peringatan). Hanya sekali per entry — toggle manual user setelahnya tetap
+  // dihormati (lihat autoHandledRef di toggleExpand).
+  useEffect(() => {
+    let changed = false;
+    const nextExpanded = new Set(expanded);
+    for (const e of entries) {
+      if (e.state !== "done" || !e.data) continue;
+      if (autoHandledRef.current.has(e.id)) continue;
+      const nr = String(e.data.auftragNr ?? "");
+      const dupInfo = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
+      const isRealDup = !!dupInfo && dupInfo.docType === e.docType;
+      autoHandledRef.current.add(e.id);
+      if (isRealDup) { if (nextExpanded.delete(e.id)) changed = true; }
+      else if (!nextExpanded.has(e.id)) { nextExpanded.add(e.id); changed = true; }
+    }
+    if (changed) setExpanded(nextExpanded);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries, existingByNr]);
 
   function handleClose() {
     if (saving) return;
     setSavedReport(null);
     setEntries([]);
     setExpanded(new Set());
+    autoHandledRef.current.clear();
     onClose();
   }
 
@@ -527,13 +560,19 @@ export default function ExtractModal({
               const isRealDuplicate = !!dup && dup.docType === e.docType;
               return (
                 <div key={e.id} className="rounded-lg border" style={{ borderColor: "var(--border)" }}>
-                  <div className="flex items-center gap-2 px-3 py-2">
+                  {/* Header card — klik di mana saja (saat done) untuk expand/
+                      collapse, seperti webapp. Anak interaktif (swatch, select,
+                      ✕) pakai stopPropagation supaya tidak ikut toggle. */}
+                  <div
+                    className={`flex items-center gap-2 px-3 py-2 ${e.state === "done" ? "cursor-pointer select-none" : ""}`}
+                    onClick={() => { if (e.state === "done") toggleExpand(e.id); }}
+                  >
                     {/* Color swatch (per-file) + popover picker — hanya saat done */}
                     {e.state === "done" && e.rowColor && (
                       <div className="relative shrink-0 flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => setPickerOpenId(pickerOpenId === e.id ? null : e.id)}
+                          onClick={(ev) => { ev.stopPropagation(); setPickerOpenId(pickerOpenId === e.id ? null : e.id); }}
                           title={
                             e.colorInheritedFrom
                               ? `Warna inherit dari project ${e.colorInheritedFrom} (${e.rowColor}). Klik untuk ganti.`
@@ -579,18 +618,19 @@ export default function ExtractModal({
                     {e.state === "error" && <span className="text-[11px] text-red-500" title={e.error}>✕ {e.error}</span>}
                     {e.state === "done" && (
                       <>
-                        <select value={e.docType} onChange={(ev) => setDocType(e.id, ev.target.value as Entry["docType"])}
+                        <select value={e.docType}
+                          onClick={(ev) => ev.stopPropagation()}
+                          onChange={(ev) => setDocType(e.id, ev.target.value as Entry["docType"])}
                           className="text-xs rounded border px-1.5 py-0.5"
                           style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }}>
                           <option value="auftrag">Auftrag</option>
                           <option value="project_info">Project Info</option>
                         </select>
-                        <button onClick={() => toggleExpand(e.id)} className="text-[11px] opacity-60 hover:opacity-100">
-                          {isExpanded ? "▲ tutup" : "▼ edit"}
-                        </button>
+                        {/* Chevron indikator expand/collapse (toggle via klik header) */}
+                        <span className="text-[11px] opacity-40" aria-hidden>{isExpanded ? "▲" : "▼"}</span>
                       </>
                     )}
-                    <button onClick={() => removeEntry(e.id)} className="opacity-40 hover:opacity-100 text-xs">✕</button>
+                    <button onClick={(ev) => { ev.stopPropagation(); removeEntry(e.id); }} className="opacity-40 hover:opacity-100 text-xs">✕</button>
                   </div>
 
                   {/* Summary line (collapsed) */}
@@ -603,10 +643,30 @@ export default function ExtractModal({
                     </div>
                   )}
 
+                  {/* Notice duplikat — HANYA muncul saat collapsed + duplikat real
+                      (auftragNr + docType sama). Port webapp ExtractPDFModal:
+                      jelaskan save akan menimpa, user edits tetap utuh, klik header
+                      untuk edit / ✕ untuk skip. */}
+                  {e.state === "done" && !isExpanded && isRealDuplicate && dup && (
+                    <div className="px-3 py-2.5 text-[11px] border-t bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200">
+                      <div className="font-medium mb-1">
+                        ⚠ Auftrag {String(d.auftragNr)} sudah ada ({dup.status}) — akan ditimpa
+                      </div>
+                      <div className="opacity-80 leading-relaxed">
+                        Save akan <strong>menimpa</strong> data lama dengan hasil parsing terbaru
+                        (field dari PDF: nama, tanggal, format, jam, LOD, dst.).
+                        User edits seperti <strong>koordinator, keterangan, warna, specialist</strong> dan
+                        field manual lainnya <strong>tetap utuh</strong>.
+                        Klik &quot;▼ edit&quot; untuk lihat / edit detail, atau ✕ untuk skip file ini.
+                      </div>
+                    </div>
+                  )}
+
                   {/* Editable grid (expanded) */}
                   {e.state === "done" && isExpanded && (
-                    <div className="px-3 pb-3 grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-2 border-t pt-3" style={{ borderColor: "var(--border)" }}>
-                      {[...CORE_FIELDS, ...(e.docType === "project_info" ? SPEC_FIELDS : [])].map((f) => {
+                    <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
+                    <div className="px-3 pb-3 grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-2">
+                      {(e.docType === "project_info" ? PROJECT_INFO_FIELDS : AUFTRAG_FIELDS).map((f) => {
                         const raw = d[f.key];
                         const lowConf = isLowConfidence(e.data, f.key);
                         const isKoord = f.key === "coordinator";
@@ -655,6 +715,16 @@ export default function ExtractModal({
                                 options={f.options ?? []} onChange={(next) => updateField(e.id, f.key, next)}
                                 placeholder="Pilih / ketik…" className="px-1.5 py-1 text-xs rounded border w-full"
                                 style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" } as React.CSSProperties} />
+                            ) : f.type === "boolean" ? (
+                              <select
+                                value={raw ? "1" : "0"}
+                                onChange={(ev) => updateField(e.id, f.key, ev.target.value === "1")}
+                                className="px-1.5 py-1 text-xs rounded border"
+                                style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }}
+                              >
+                                <option value="0">Tidak</option>
+                                <option value="1">Ya</option>
+                              </select>
                             ) : (
                               <input type="text" value={typeof raw === "string" ? raw : (raw ? String(raw) : "")}
                                 onChange={(ev) => updateField(e.id, f.key, ev.target.value)}
@@ -664,6 +734,14 @@ export default function ExtractModal({
                           </div>
                         );
                       })}
+                    </div>
+                    {/* Banner ringkas low-confidence (port webapp): muncul kalau
+                        ada field dengan confidence rendah dari parser. */}
+                    {Object.values((e.data?.confidence ?? {}) as Record<string, string>).some((v) => v === "low") && (
+                      <p className="px-3 pb-3 text-[11px] text-amber-700 dark:text-amber-400/80">
+                        ⚠ Field dengan titik kuning memiliki confidence rendah — periksa sebelum menyimpan.
+                      </p>
+                    )}
                     </div>
                   )}
                 </div>
@@ -864,6 +942,13 @@ function ColorPickerPopover({
         {hexInput && !/^#?[0-9A-F]{6}$/i.test(hexInput) && (
           <div className="text-[10px] text-amber-700 dark:text-amber-400">
             Format harus #RRGGBB (mis. #3B82F6).
+          </div>
+        )}
+        {hexInput && /^#?[0-9A-F]{6}$/i.test(hexInput) &&
+          disabled.has(("#" + hexInput.replace("#", "")).toUpperCase()) &&
+          ("#" + hexInput.replace("#", "")).toUpperCase() !== cur && (
+          <div className="text-[10px] text-amber-700 dark:text-amber-400">
+            ⚠ Warna ini sudah dipakai project lain — tetap bisa dipilih tapi tidak unik.
           </div>
         )}
       </div>

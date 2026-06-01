@@ -36,39 +36,44 @@ function hasNr(no: string): boolean {
   return t !== "" && t !== "-";
 }
 
-const STR_FIELDS = [
+// ── Pembagian parser-controlled vs user-curated (samakan webapp bulk route) ──
+//
+// parserFields = field yang BENAR-BENAR diekstrak parser PDF → boleh DI-TIMPA
+// saat re-extract (upsert). userFields = field yang sering diisi/diedit MANUAL
+// user (specialist, overtime, hotlink, catatan, koordinator, warna) → hanya
+// di-set saat CREATE, PRESERVED saat upsert supaya tidak ter-wipe oleh re-parse
+// (parser tidak mengekstrak field ini).
+
+const PARSER_STR_FIELDS = [
   "projektId", "projektort", "projektname", "adresse",
   "bereichsleitung", "projektleitung",
   "prioritaet", "projekttyp", "schwierigkeitsgrad",
   "messverfahren", "cadSystem", "format", "lod",
-  "titelblat", "hotlink",
-  "specialistAtap", "specialistFenster", "specialistUmgebung",
-  "specialistTangga", "specialistStahl", "specialistPipa", "specialistLantai",
+  "titelblat",
 ] as const;
 
-const NUM_FIELDS = [
+const PARSER_NUM_FIELDS = [
   "budgetBL", "budgetPL", "budgetDS", "budgetMMU", "budget3D", "budget2D",
-  "hoursTotal", "collum", "timeNeeded", "kelebihan",
+  "hoursTotal", "collum",
 ] as const;
 
-const DATE_FIELDS = [
+const PARSER_DATE_FIELDS = [
   "aufnahmeVon", "aufnahmeBis",
-  "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai",
+  "datenToAsia", "datenFromAsia", "datenabgabe",
 ] as const;
 
-/** Field hasil parser PDF (DI-TIMPA saat update). User-curated (status,
- *  coordinator, ket, bemerkungen, rowColor) TIDAK termasuk. */
+/** Field hasil parser PDF — DI-TIMPA saat update (upsert). */
 function parserFields(d: Record<string, unknown>, filename: string): Record<string, unknown> {
   const out: Record<string, unknown> = {
     sourceFilename: filename || null,
     docType: s(d.docType, "auftrag"),
     video: Boolean(d.video),
   };
-  for (const f of STR_FIELDS) out[f] = s(d[f]);
-  for (const f of NUM_FIELDS) out[f] = n(d[f]);
+  for (const f of PARSER_STR_FIELDS) out[f] = s(d[f]);
+  for (const f of PARSER_NUM_FIELDS) out[f] = n(d[f]);
   // hoursTotal fallback ke budget3D (kompat dengan POST lama).
   if (!d.hoursTotal && d.budget3D) out.hoursTotal = n(d.budget3D);
-  for (const f of DATE_FIELDS) {
+  for (const f of PARSER_DATE_FIELDS) {
     const v = d[f];
     if (v) {
       const dt = v instanceof Date ? v : new Date(v as string);
@@ -78,15 +83,38 @@ function parserFields(d: Record<string, unknown>, filename: string): Record<stri
   return out;
 }
 
-/** Field user-curated — hanya dipakai saat CREATE baru; tidak menimpa user edits. */
+/** Field user-curated — hanya di-set saat CREATE; PRESERVED saat upsert.
+ *  Termasuk semua field yang diisi user di modal extract tapi tidak diekstrak
+ *  parser: specialist, overtime/overdate, hotlink, time needed, kelebihan,
+ *  post script, highlight, tanggal mulai, koordinator, ket, warna. */
 function initialUserFields(d: Record<string, unknown>): Record<string, unknown> {
-  return {
-    coordinator: s(d.coordinator) || s(d.projektleitung),
+  const out: Record<string, unknown> = {
+    coordinator: s(d.coordinator),
     coordinatorManual: s(d.coordinatorManual),
     ket: s(d.ket),
     bemerkungen: s(d.bemerkungen),
+    hotlink: s(d.hotlink),
+    overtimeNote: s(d.overtimeNote),
+    overdateNote: s(d.overdateNote),
+    postScript: s(d.postScript),
+    highlightInfo: s(d.highlightInfo),
+    timeNeeded: n(d.timeNeeded),
+    kelebihan: n(d.kelebihan),
+    specialistAtap: s(d.specialistAtap),
+    specialistFenster: s(d.specialistFenster),
+    specialistUmgebung: s(d.specialistUmgebung),
+    specialistTangga: s(d.specialistTangga),
+    specialistStahl: s(d.specialistStahl),
+    specialistPipa: s(d.specialistPipa),
+    specialistLantai: s(d.specialistLantai),
     rowColor: typeof d.rowColor === "string" ? d.rowColor : null,
   };
+  // tanggalMulai (date) — set kalau ada & valid.
+  if (d.tanggalMulai) {
+    const dt = d.tanggalMulai instanceof Date ? d.tanggalMulai : new Date(d.tanggalMulai as string);
+    if (!isNaN(dt.getTime())) out.tanggalMulai = dt;
+  }
+  return out;
 }
 
 type SkippedItem = { filename: string; auftragNr: string; reason: string };
@@ -117,7 +145,7 @@ async function runTxnWithRetry(
 const STATUS_LABEL_ID: Record<string, string> = {
   AUFTRAG: "Auftrag",
   PROJECT_INFO: "Project Info",
-  READY: "Project Ready",
+  READY: "Ready",
   ON_PROCESS: "On Process",
   NILAI_STAFF: "Nilai Staff",
   SELESAI: "Selesai",
@@ -236,11 +264,26 @@ export async function POST(req: NextRequest) {
     const hit = existingByNr.get(k.auftragNr);
 
     if (hit) {
-      plan.push({ kind: "update", id: hit.id, data: pf });
+      // Transisi status: kalau extract PROJECT_INFO mengenai baris yang masih
+      // di status AUFTRAG, PROMOTE baris itu ke PROJECT_INFO. Inilah padanan
+      // perilaku webapp "Auftrag dihapus + PI mewarisi info Auftrag" dalam model
+      // satu-baris staff_plan: baris pindah dari tab Auftrag ke Project Info,
+      // field parser di-refresh dari PDF PI, field user (warna, koordinator,
+      // ket, specialist, dst.) PRESERVED dari Auftrag-nya.
+      //
+      // Hanya promote dari AUFTRAG — JANGAN downgrade baris yang sudah maju
+      // (READY/ON_PROCESS/dst.) saat re-extract PI; pertahankan posisi workflow.
+      const updateData: Record<string, unknown> = { ...pf };
+      let newStatus = hit.status;
+      if (k.docType === "project_info" && hit.status === "AUFTRAG") {
+        updateData.status = "PROJECT_INFO";
+        newStatus = "PROJECT_INFO";
+      }
+      plan.push({ kind: "update", id: hit.id, data: updateData });
       updatedDetails.push({
         auftragNr: k.auftragNr,
         name: (pf.projektname as string) || hit.projektname,
-        status: hit.status,
+        status: newStatus,
       });
       continue;
     }

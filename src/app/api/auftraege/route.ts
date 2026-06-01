@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
     const data: Record<string, unknown> = {
       ...parserData,
       auftragNr: body.auftragNr,
-      coordinator: body.coordinator || body.projektleitung || "",
+      coordinator: body.coordinator || "",
       coordinatorManual: body.coordinatorManual || "",
       ket: body.ket || "",
       bemerkungen: body.bemerkungen || "",
