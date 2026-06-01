@@ -12,7 +12,7 @@
  * ke event auftrag staff_plan + next-auth session.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { pushRealtimeToast } from "./RealtimeToast";
 
@@ -69,7 +69,8 @@ function toastVariant(eventType: string): "edit" | "delete" | "create" | "info" 
 export default function RealtimeProvider() {
   const router = useRouter();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [meName, setMeName] = useState<string | null>(null);
+  // Gunakan ref untuk meName supaya tidak trigger re-create EventSource
+  const meNameRef = useRef<string | null>(null);
 
   // Load nama user (next-auth) supaya bisa filter aksi sendiri dari toast.
   useEffect(() => {
@@ -78,7 +79,7 @@ export default function RealtimeProvider() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { user?: { name?: string; email?: string } } | null) => {
         if (cancelled || !data?.user) return;
-        setMeName(data.user.name ?? data.user.email ?? null);
+        meNameRef.current = data.user.name ?? data.user.email ?? null;
       })
       .catch(() => { /* ignore */ });
     return () => { cancelled = true; };
@@ -100,8 +101,8 @@ export default function RealtimeProvider() {
         debouncedRefresh();
         let payload: EventPayload = {};
         try { payload = JSON.parse(msg.data || "{}"); } catch { /* ignore */ }
-        // Skip toast kalau actor = diri sendiri.
-        if (meName && payload.__actor === meName) return;
+        // Skip toast kalau actor = diri sendiri (pakai ref, tidak trigger re-render).
+        if (meNameRef.current && payload.__actor === meNameRef.current) return;
         pushRealtimeToast({
           text: buildToastText(eventType, payload),
           variant: toastVariant(eventType),
@@ -122,7 +123,9 @@ export default function RealtimeProvider() {
       for (const [name, h] of Object.entries(handlers)) es.removeEventListener(name, h);
       es.close();
     };
-  }, [router, meName]);
+  // router stabil (Next.js memoize), tidak perlu di deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return null;
 }
