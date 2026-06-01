@@ -438,7 +438,10 @@ export default function AuftragSlideOver({
               {!editing ? (
                 <button
                   onClick={startEdit}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-200 hover:bg-zinc-300 text-sm transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm transition-colors"
+                  style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-subtle)"; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
                 >
                   <span aria-hidden>✎</span> Edit
                 </button>
@@ -447,7 +450,10 @@ export default function AuftragSlideOver({
                   <button
                     onClick={cancelEdit}
                     disabled={pending}
-                    className="px-3 py-1.5 rounded-md bg-zinc-100 hover:bg-zinc-200 text-sm disabled:opacity-50 transition-colors"
+                    className="px-3 py-1.5 rounded-md text-sm disabled:opacity-50 transition-colors"
+                    style={{ background: "var(--bg-subtle)", color: "var(--text-secondary)" }}
+                    onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
+                    onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-subtle)"; }}
                   >
                     Batal
                   </button>
@@ -517,7 +523,10 @@ export default function AuftragSlideOver({
                   />
                   <button
                     onClick={randomizeColor}
-                    className="text-xs px-2 py-1 rounded bg-zinc-200 hover:bg-zinc-300 transition-colors"
+                    className="text-xs px-2 py-1 rounded transition-colors"
+                    style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
+                    onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-subtle)"; }}
+                    onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
                     title="Acak warna unik (paling jauh dari warna terpakai)"
                   >
                     ↻ Acak unik
@@ -527,8 +536,10 @@ export default function AuftragSlideOver({
                       type="button"
                       onClick={copyRowColor}
                       title="Salin hex ke clipboard"
-                      className="text-xs px-2 py-1 rounded bg-zinc-100 hover:bg-zinc-200 border inline-flex items-center gap-1 transition-colors"
-                      style={{ borderColor: "var(--border)" }}
+                      className="text-xs px-2 py-1 rounded border inline-flex items-center gap-1 transition-colors"
+                      style={{ background: "var(--bg-subtle)", borderColor: "var(--border)", color: "var(--text-secondary)" }}
+                      onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
+                      onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-subtle)"; }}
                     >
                       {copied ? <span className="text-emerald-600">✓ Tersalin</span> : <><span aria-hidden>📋</span><span>Copy</span></>}
                     </button>

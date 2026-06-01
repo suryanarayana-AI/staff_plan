@@ -228,9 +228,11 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
                 className={`rounded-lg border-2 border-dashed p-4 text-center cursor-pointer transition-colors mb-4 ${
-                  dragOver ? "border-[#f5a524] bg-[#f5a524]/5" : "hover:bg-zinc-100/50"
+                  dragOver ? "border-[#f5a524] bg-[#f5a524]/5" : ""
                 }`}
                 style={!dragOver ? { borderColor: "var(--border)" } : undefined}
+                onMouseEnter={e => { if (!dragOver) (e.currentTarget as HTMLDivElement).style.background = "var(--nav-hover-bg)"; }}
+                onMouseLeave={e => { if (!dragOver) (e.currentTarget as HTMLDivElement).style.background = ""; }}
               >
                 <div className="text-2xl mb-1 opacity-60">📄</div>
                 <p className="text-xs font-medium">
