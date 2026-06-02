@@ -16,7 +16,7 @@ export default function PlanningPage() {
     try {
       const [empRes, projRes, assignRes, leaveRes] = await Promise.all([
         fetch("/api/employees"),
-        fetch("/api/projects"),
+        fetch("/api/projects?source=planning"),
         fetch("/api/assignments"),
         fetch("/api/leaves"),
       ]);
@@ -24,7 +24,11 @@ export default function PlanningPage() {
       const [emps, projs, assigns, lvs] = await Promise.all([
         empRes.json(), projRes.json(), assignRes.json(), leaveRes.json(),
       ]);
-      setEmployees(emps);
+      setEmployees(
+        emps
+          .filter((employee: Employee) => employee.status === "ACTIVE")
+          .sort((a: Employee, b: Employee) => a.order - b.order),
+      );
       setProjects(projs);
       setAssignments(assigns);
       setLeaves(lvs);

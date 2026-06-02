@@ -62,6 +62,7 @@ model Assignment {
   startDate   DateTime
   endDate     DateTime
   notes       String   @default("")
+  deadlineMark String  @default("")
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

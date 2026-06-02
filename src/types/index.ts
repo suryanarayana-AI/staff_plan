@@ -23,12 +23,15 @@ export type Assignment = {
   startDate: string;
   endDate: string;
   notes: string;
+  deadlineMark: DeadlineMark;
 };
 
 export type AssignmentWithRelations = Assignment & {
   project: Project | null;
   employee: Employee;
 };
+
+export type DeadlineMark = "" | "ON_TIME" | "LATE_SEND" | "OVER_CUSTOMER";
 
 // ─── Leave / Izin ────────────────────────────
 export type LeaveType = "SAKIT" | "CUTI" | "IZIN_PRIBADI" | "DINAS_LUAR";

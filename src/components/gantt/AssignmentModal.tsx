@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { format } from "date-fns";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import type { Employee, Project, AssignmentWithRelations } from "@/types";
+import type { Employee, Project, AssignmentWithRelations, DeadlineMark } from "@/types";
 
 type Props = {
   assignment: AssignmentWithRelations | null;
@@ -11,7 +11,7 @@ type Props = {
   projects: Project[];
   prefilledEmployeeId: string;
   prefilledStartDate: Date | null;
-  onSave: (data: { employeeId: string; projectId: string | null; type: string; startDate: string; endDate: string; notes: string }) => Promise<void>;
+  onSave: (data: { employeeId: string; projectId: string | null; type: string; startDate: string; endDate: string; notes: string; deadlineMark: DeadlineMark }) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
   onClose: () => void;
 };
@@ -33,6 +33,13 @@ const ASSIGNMENT_TYPES = [
     activeStyle: { borderColor: "#818cf8", background: "#eef2ff", color: "#3730a3" } as React.CSSProperties,
   },
 ] as const;
+
+const DEADLINE_MARKS: { value: DeadlineMark; label: string; color: string }[] = [
+  { value: "", label: "No mark", color: "transparent" },
+  { value: "ON_TIME", label: "Tepat waktu (Sesuai tanggal Send)", color: "#059669" },
+  { value: "LATE_SEND", label: "Melewati tanggal Send", color: "#F59E0B" },
+  { value: "OVER_CUSTOMER", label: "Melewati tanggal To Customer", color: "#EF4444" },
+];
 
 // Shared input style using CSS variables
 const inputStyle: React.CSSProperties = {
@@ -68,6 +75,7 @@ export default function AssignmentModal({
     : prefilledStartDate ? format(new Date(prefilledStartDate.getTime() + 6 * 86400000), "yyyy-MM-dd")
     : format(new Date(Date.now() + 6 * 86400000), "yyyy-MM-dd")
   );
+  const [deadlineMark, setDeadlineMark] = useState<DeadlineMark>(assignment?.deadlineMark || "");
   const [notes, setNotes] = useState(assignment?.notes || "");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -75,7 +83,12 @@ export default function AssignmentModal({
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); showDeleteConfirm ? setShowDeleteConfirm(false) : onClose(); return; }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (showDeleteConfirm) setShowDeleteConfirm(false);
+        else onClose();
+        return;
+      }
       if (e.key === "Tab" && dialogRef.current) {
         const els = dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
         const first = els[0], last = els[els.length - 1];
@@ -92,7 +105,7 @@ export default function AssignmentModal({
     if (saving) return;
     setSaving(true);
     try {
-      await onSave({ employeeId, projectId: type === "PROJECT" ? projectId || null : null, type, startDate: new Date(startDate).toISOString(), endDate: new Date(endDate).toISOString(), notes });
+      await onSave({ employeeId, projectId: type === "PROJECT" ? projectId || null : null, type, startDate: new Date(startDate).toISOString(), endDate: new Date(endDate).toISOString(), notes, deadlineMark });
     } finally { setSaving(false); }
   };
 
@@ -105,7 +118,10 @@ export default function AssignmentModal({
   const busy = saving || deleting;
   const durationDays = startDate && endDate ? Math.max(1, Math.round((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400000) + 1) : 1;
   const selectedType = ASSIGNMENT_TYPES.find((t) => t.value === type);
-  const selectedProject = projects.find((p) => p.id === projectId);
+  const projectOptions = assignment?.project && !projects.some((p) => p.id === assignment.project?.id)
+    ? [assignment.project, ...projects]
+    : projects;
+  const selectedProject = projectOptions.find((p) => p.id === projectId);
 
   const labelStyle: React.CSSProperties = { color: "var(--text-muted)", fontSize: "0.75rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" };
 
@@ -172,7 +188,7 @@ export default function AssignmentModal({
               {isEdit && type === "DAY_OFF" && (
                 <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
                   <svg className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" /></svg>
-                  <div className="leading-snug"><div className="font-semibold">Type lama: "Day Off"</div><div className="text-amber-700">Untuk entri baru, gunakan menu <strong>Izin / Leave</strong>.</div></div>
+                  <div className="leading-snug"><div className="font-semibold">Type lama: &quot;Day Off&quot;</div><div className="text-amber-700">Untuk entri baru, gunakan menu <strong>Izin / Leave</strong>.</div></div>
                 </div>
               )}
             </div>
@@ -184,7 +200,9 @@ export default function AssignmentModal({
                 <div className="relative">
                   <select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={busy} className={inputCls} style={inputStyle}>
                     <option value="">Select project…</option>
-                    {projects.filter((p) => p.status === "ACTIVE").map((p) => <option key={p.id} value={p.id}>{p.code} – {p.name} ({p.location})</option>)}
+                    {projectOptions
+                      .filter((p) => p.status === "ACTIVE" || p.id === assignment?.projectId)
+                      .map((p) => <option key={p.id} value={p.id}>{p.code} – {p.name} ({p.location})</option>)}
                   </select>
                   {selectedProject?.color && (
                     <div className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full border border-white/50" style={{ backgroundColor: selectedProject.color }} />
@@ -211,6 +229,39 @@ export default function AssignmentModal({
                     <input type="date" value={value} onChange={(e) => onChange(e.target.value)} required disabled={busy} min={min} className={inputCls} style={inputStyle} />
                   </div>
                 ))}
+              </div>
+            </div>
+
+            {/* Mark */}
+            <div>
+              <label className="mb-1.5 block" style={labelStyle}>Mark</label>
+              <div className="flex items-center gap-2">
+                <select
+                  value={deadlineMark}
+                  onChange={(e) => setDeadlineMark(e.target.value as DeadlineMark)}
+                  disabled={busy}
+                  className={inputCls}
+                  style={inputStyle}
+                >
+                  {DEADLINE_MARKS.map((mark) => (
+                    <option key={mark.value || "NONE"} value={mark.value}>{mark.label}</option>
+                  ))}
+                </select>
+                {deadlineMark && (
+                  <span
+                    className="flex h-9 w-11 flex-shrink-0 items-center justify-center rounded-lg border"
+                    style={{
+                      borderColor: DEADLINE_MARKS.find((m) => m.value === deadlineMark)?.color,
+                      color: DEADLINE_MARKS.find((m) => m.value === deadlineMark)?.color,
+                    }}
+                    title="Tanda akan tampil 1 hari di ujung kanan assignment"
+                  >
+                    <svg className="h-5 w-8" viewBox="0 0 40 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">
+                      <path d="M2 22L38 2" />
+                      <path d="M2 2L38 22" />
+                    </svg>
+                  </span>
+                )}
               </div>
             </div>
 

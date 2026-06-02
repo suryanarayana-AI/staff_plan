@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { syncPlanningProjectsFromAuftraege } from "@/lib/auftragPlanningProjects";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const source = req.nextUrl.searchParams.get("source");
+  if (source === "planning") {
+    const projects = await syncPlanningProjectsFromAuftraege(prisma);
+    return NextResponse.json(projects);
+  }
+
   const projects = await prisma.project.findMany({
     orderBy: { createdAt: "desc" },
   });
