@@ -1,0 +1,99 @@
+import type { Auftrag, Prisma, PrismaClient, Project } from "@prisma/client";
+
+export const PLANNING_AUFTRAG_STATUSES = ["READY", "ON_PROCESS"] as const;
+
+type PrismaLike = PrismaClient | Prisma.TransactionClient;
+type AuftragForProject = Pick<
+  Auftrag,
+  "id" | "auftragNr" | "projektId" | "projektname" | "projektort" | "rowColor" | "status" | "linkedProjectId"
+>;
+
+const DEFAULT_PROJECT_COLOR = "#3B82F6";
+
+function clean(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
+function projectPayloadFromAuftrag(auftrag: AuftragForProject) {
+  const code = clean(auftrag.projektId) || clean(auftrag.auftragNr);
+  const name = clean(auftrag.projektname) || clean(auftrag.projektort) || code;
+
+  return {
+    code,
+    name,
+    location: clean(auftrag.projektort),
+    status: "ACTIVE",
+    color: clean(auftrag.rowColor) || DEFAULT_PROJECT_COLOR,
+  };
+}
+
+export function isPlanningAuftragStatus(status: string): boolean {
+  return PLANNING_AUFTRAG_STATUSES.includes(status as (typeof PLANNING_AUFTRAG_STATUSES)[number]);
+}
+
+async function linkAuftragToProject(db: PrismaLike, auftragId: string, projectId: string): Promise<void> {
+  try {
+    await db.auftrag.update({
+      where: { id: auftragId },
+      data: { linkedProjectId: projectId },
+    });
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? (error as { code?: string }).code : undefined;
+    if (code !== "P2002") throw error;
+  }
+}
+
+export async function ensurePlanningProjectForAuftrag(
+  db: PrismaLike,
+  auftrag: AuftragForProject,
+): Promise<Project | null> {
+  if (!isPlanningAuftragStatus(auftrag.status)) return null;
+
+  const payload = projectPayloadFromAuftrag(auftrag);
+  if (!payload.code) return null;
+
+  if (auftrag.linkedProjectId) {
+    try {
+      return await db.project.update({
+        where: { id: auftrag.linkedProjectId },
+        data: payload,
+      });
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? (error as { code?: string }).code : undefined;
+      if (code !== "P2025") throw error;
+    }
+  }
+
+  const existing = await db.project.findUnique({ where: { code: payload.code } });
+  if (existing) {
+    const project = await db.project.update({
+      where: { id: existing.id },
+      data: payload,
+    });
+    await linkAuftragToProject(db, auftrag.id, project.id);
+    return project;
+  }
+
+  const project = await db.project.create({ data: payload });
+  await linkAuftragToProject(db, auftrag.id, project.id);
+  return project;
+}
+
+export async function syncPlanningProjectsFromAuftraege(db: PrismaLike): Promise<Project[]> {
+  const auftraege = await db.auftrag.findMany({
+    where: { status: { in: [...PLANNING_AUFTRAG_STATUSES] } },
+    orderBy: [{ tanggalMulai: "asc" }, { createdAt: "desc" }],
+  });
+
+  const projects: Project[] = [];
+  const seen = new Set<string>();
+
+  for (const auftrag of auftraege) {
+    const project = await ensurePlanningProjectForAuftrag(db, auftrag);
+    if (!project || seen.has(project.id)) continue;
+    seen.add(project.id);
+    projects.push(project);
+  }
+
+  return projects;
+}

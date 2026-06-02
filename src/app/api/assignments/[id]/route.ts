@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+const DEADLINE_MARKS = new Set(["", "ON_TIME", "LATE_SEND", "OVER_CUSTOMER"]);
+
+function normalizeDeadlineMark(value: unknown) {
+  return typeof value === "string" && DEADLINE_MARKS.has(value) ? value : "";
+}
+
 export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -14,6 +20,7 @@ export async function PUT(
   if (body.employeeId) data.employeeId = body.employeeId;
   if (body.type) data.type = body.type;
   if (body.notes !== undefined) data.notes = body.notes;
+  if (body.deadlineMark !== undefined) data.deadlineMark = normalizeDeadlineMark(body.deadlineMark);
   if (body.projectId !== undefined) data.projectId = body.projectId;
 
   const assignment = await prisma.assignment.update({

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireWriter, getCurrentUser } from "@/lib/authz";
 import { publish } from "@/lib/eventBus";
+import { ensurePlanningProjectForAuftrag, isPlanningAuftragStatus } from "@/lib/auftragPlanningProjects";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -59,7 +60,11 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
   }
 
-  const auftrag = await prisma.auftrag.update({ where: { id }, data, include: { linkedProject: true } });
+  let auftrag = await prisma.auftrag.update({ where: { id }, data, include: { linkedProject: true } });
+  if (isPlanningAuftragStatus(auftrag.status)) {
+    await ensurePlanningProjectForAuftrag(prisma, auftrag);
+    auftrag = await prisma.auftrag.findUnique({ where: { id }, include: { linkedProject: true } }) ?? auftrag;
+  }
   const me = await getCurrentUser();
   publish("auftrag.updated", { id: auftrag.id, auftragNr: auftrag.auftragNr }, me?.name);
   return NextResponse.json(auftrag);

@@ -12,7 +12,7 @@ import GanttContextMenu, { type ContextMenuItem } from "./GanttContextMenu";
 import ToastContainer from "./Toast";
 import { useToast } from "@/hooks/useToast";
 import { useUndoRedo } from "@/hooks/useUndoRedo";
-import type { Employee, Project, AssignmentWithRelations, ViewMode, GanttConfig, LeaveWithEmployee, LeaveType, LeaveStatus } from "@/types";
+import type { Employee, Project, AssignmentWithRelations, ViewMode, GanttConfig, LeaveWithEmployee, LeaveType, LeaveStatus, DeadlineMark } from "@/types";
 import {
   getDefaultConfig, getTotalWidth, SIDEBAR_WIDTH, getRowHeight, getHeaderHeight,
   navigatePeriod, navigateToToday, getTodayScrollX, detectConflicts,
@@ -424,7 +424,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
   // --- Modal save ---
   const handleModalSave = useCallback(async (data: {
     employeeId: string; projectId: string | null; type: string;
-    startDate: string; endDate: string; notes: string;
+    startDate: string; endDate: string; notes: string; deadlineMark: DeadlineMark;
   }) => {
     const signal = makeFetchSignal();
 
