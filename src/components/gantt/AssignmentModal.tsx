@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { format } from "date-fns";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import type { Employee, Project, AssignmentWithRelations, DeadlineMark } from "@/types";
+import type { Employee, Project, AssignmentWithRelations } from "@/types";
 
 type Props = {
   assignment: AssignmentWithRelations | null;
@@ -11,7 +11,7 @@ type Props = {
   projects: Project[];
   prefilledEmployeeId: string;
   prefilledStartDate: Date | null;
-  onSave: (data: { employeeId: string; projectId: string | null; type: string; startDate: string; endDate: string; notes: string; deadlineMark: DeadlineMark }) => Promise<void>;
+  onSave: (data: { employeeId: string; projectId: string | null; type: string; startDate: string; endDate: string; notes: string }) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
   onClose: () => void;
 };
@@ -33,13 +33,6 @@ const ASSIGNMENT_TYPES = [
     activeStyle: { borderColor: "#818cf8", background: "#eef2ff", color: "#3730a3" } as React.CSSProperties,
   },
 ] as const;
-
-const DEADLINE_MARKS: { value: DeadlineMark; label: string; color: string }[] = [
-  { value: "", label: "No mark", color: "transparent" },
-  { value: "ON_TIME", label: "Tepat waktu (Sesuai tanggal Send)", color: "#059669" },
-  { value: "LATE_SEND", label: "Melewati tanggal Send", color: "#F59E0B" },
-  { value: "OVER_CUSTOMER", label: "Melewati tanggal To Customer", color: "#EF4444" },
-];
 
 // Shared input style using CSS variables
 const inputStyle: React.CSSProperties = {
@@ -80,7 +73,6 @@ export default function AssignmentModal({
     : prefilledStartDate ? format(new Date(prefilledStartDate.getTime() + 6 * 86400000), "yyyy-MM-dd")
     : format(new Date(Date.now() + 6 * 86400000), "yyyy-MM-dd")
   );
-  const [deadlineMark, setDeadlineMark] = useState<DeadlineMark>(assignment?.deadlineMark || "");
   const [notes, setNotes] = useState(assignment?.notes || "");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -122,7 +114,7 @@ export default function AssignmentModal({
     if (saving) return;
     setSaving(true);
     try {
-      await onSave({ employeeId, projectId: type === "PROJECT" ? projectId || null : null, type, startDate: new Date(startDate).toISOString(), endDate: new Date(endDate).toISOString(), notes, deadlineMark });
+      await onSave({ employeeId, projectId: type === "PROJECT" ? projectId || null : null, type, startDate: new Date(startDate).toISOString(), endDate: new Date(endDate).toISOString(), notes });
     } finally { setSaving(false); }
   };
 
@@ -316,39 +308,6 @@ export default function AssignmentModal({
                     <input type="date" value={value} onChange={(e) => onChange(e.target.value)} required disabled={busy} min={min} className={inputCls} style={inputStyle} />
                   </div>
                 ))}
-              </div>
-            </div>
-
-            {/* Mark */}
-            <div>
-              <label className="mb-1.5 block" style={labelStyle}>Mark</label>
-              <div className="flex items-center gap-2">
-                <select
-                  value={deadlineMark}
-                  onChange={(e) => setDeadlineMark(e.target.value as DeadlineMark)}
-                  disabled={busy}
-                  className={inputCls}
-                  style={inputStyle}
-                >
-                  {DEADLINE_MARKS.map((mark) => (
-                    <option key={mark.value || "NONE"} value={mark.value}>{mark.label}</option>
-                  ))}
-                </select>
-                {deadlineMark && (
-                  <span
-                    className="flex h-9 w-11 flex-shrink-0 items-center justify-center rounded-lg border"
-                    style={{
-                      borderColor: DEADLINE_MARKS.find((m) => m.value === deadlineMark)?.color,
-                      color: DEADLINE_MARKS.find((m) => m.value === deadlineMark)?.color,
-                    }}
-                    title="Tanda akan tampil 1 hari di ujung kanan assignment"
-                  >
-                    <svg className="h-5 w-8" viewBox="0 0 40 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">
-                      <path d="M2 22L38 2" />
-                      <path d="M2 2L38 22" />
-                    </svg>
-                  </span>
-                )}
               </div>
             </div>
 
