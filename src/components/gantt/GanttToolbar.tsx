@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { format, addDays } from "date-fns";
 import type { ViewMode, Employee, Project, GanttConfig } from "@/types";
-import { LEAVE_COLORS, ASSIGNMENT_COLORS } from "@/lib/gantt-utils";
+import { LEAVE_COLORS, ASSIGNMENT_COLORS, getPeriodLabel } from "@/lib/gantt-utils";
 
 type Props = {
   viewMode: ViewMode;
@@ -98,7 +97,7 @@ export default function GanttToolbar({
 
   const isDayView = viewMode === "day" || viewMode === "hour";
   const hasActiveFilters = !!filterEmployeeId || !!filterProjectId;
-  const periodLabel = format(addDays(config.startDate, 14), "MMMM yyyy");
+  const periodLabel = getPeriodLabel(config);
 
   // Shared styles
   const iconBtnStyle: React.CSSProperties = {

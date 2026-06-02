@@ -7,6 +7,7 @@ import {
   dateToX, xToDate, snapToGrid, BAR_HEIGHT, getHeaderHeight,
   leaveHours, FULL_WORKDAY_HOURS,
   WORK_DAY_START_MIN, WORK_DAY_SPAN_MIN,
+  computeWeekendGaps,
 } from "@/lib/gantt-utils";
 
 export type RowLayout = { employeeId: string; top: number; height: number };
@@ -271,11 +272,13 @@ export default function GanttBar({
       ? config.dayWidth
       : config.dayWidth / 7;
   const notchMask = (() => {
-    if (!intersectingLeaves || intersectingLeaves.length === 0 || curW <= 0) return undefined;
+    if (curW <= 0) return undefined;
     const barX = curX;
     type Notch = { start: number; end: number };
     const notches: Notch[] = [];
-    for (const l of intersectingLeaves) {
+
+    // 1) Carve-out cuti parsial (partial-day leaves) — perilaku lama.
+    for (const l of intersectingLeaves ?? []) {
       const hrs = leaveHours(l.startMinute, l.endMinute);
       if (hrs >= FULL_WORKDAY_HOURS) continue; // full-day leaves hide the bar differently — skip
       const cellX = dateToX(new Date(l.date), config);
@@ -287,6 +290,19 @@ export default function GanttBar({
       const e = Math.min(curW, nx + nw);
       if (e > s) notches.push({ start: s, end: e });
     }
+
+    // 2) Gap weekend — bar yang melewati Sabtu-Minggu "membelah diri" jadi
+    //    segmen terpisah (lanjut di Senin). Hanya dihitung saat IDLE supaya
+    //    sejajar dengan grid (saat drag, curX != dateToX(startDate) sehingga
+    //    gap bisa misalign; mask sementara dimatikan, recompute setelah drop).
+    if (!isDragging) {
+      for (const g of computeWeekendGaps(
+        new Date(assignment.startDate), new Date(assignment.endDate), config, barX, curW,
+      )) {
+        notches.push(g);
+      }
+    }
+
     if (notches.length === 0) return undefined;
     notches.sort((a, b) => a.start - b.start);
     // Merge touching/overlapping intervals

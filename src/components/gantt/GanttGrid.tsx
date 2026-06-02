@@ -6,7 +6,8 @@ import LeaveOverlay from "./LeaveOverlay";
 import type { Employee, AssignmentWithRelations, GanttConfig, LeaveWithEmployee } from "@/types";
 import {
   dateToX, xToDate, getHeaderDates, isWeekend, isToday,
-  ASSIGNMENT_COLORS, BAR_HEIGHT, BAR_GAP, computeRowYOffsets,
+  ASSIGNMENT_COLORS, BAR_HEIGHT, BAR_GAP, computeRowYOffsets, getBarGeometry,
+  computeBarY,
 } from "@/lib/gantt-utils";
 import { startOfDay } from "date-fns";
 
@@ -15,6 +16,9 @@ const VIRTUAL_BUFFER = 4;
 type Props = {
   employees: Employee[];
   assignmentsByEmployee: Record<string, AssignmentWithRelations[]>;
+  /** Lane layout per employee (lane index per assignment + jumlah lane).
+   *  Sumber kebenaran tunggal — sama dengan yang dipakai untuk tinggi baris. */
+  laneLayoutByEmployee: Record<string, { lanes: Map<string, number>; laneCount: number }>;
   leavesByEmployee: Record<string, LeaveWithEmployee[]>;
   config: GanttConfig;
   rowHeights: number[];
@@ -35,7 +39,7 @@ type Props = {
 };
 
 export default function GanttGrid({
-  employees, assignmentsByEmployee, leavesByEmployee, config, rowHeights,
+  employees, assignmentsByEmployee, laneLayoutByEmployee, leavesByEmployee, config, rowHeights,
   conflictIds, dragTargetEmployeeId,
   scrollTop, viewportHeight, gridContainerRef,
   onBarUpdate, onBarClick, onEmptyClick, onDragOverEmployee, onLeaveClick,
@@ -129,27 +133,10 @@ export default function GanttGrid({
     onBarContextMenu(e, a, date);
   }, [config, onBarContextMenu]);
 
-  const getBarYPosition = (assignment: AssignmentWithRelations, empAssignments: AssignmentWithRelations[], rowHeight: number): number => {
-    const sorted = [...empAssignments].sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
-    const idx = sorted.findIndex((a) => a.id === assignment.id);
-    const lanes: number[] = [];
-    for (let i = 0; i < sorted.length; i++) {
-      const occupied = new Set<number>();
-      for (let j = 0; j < i; j++) {
-        const aS = new Date(sorted[j].startDate).getTime(), aE = new Date(sorted[j].endDate).getTime();
-        const bS = new Date(sorted[i].startDate).getTime(), bE = new Date(sorted[i].endDate).getTime();
-        if (aS <= bE && aE >= bS) occupied.add(lanes[j]);
-      }
-      let lane = 0;
-      while (occupied.has(lane)) lane++;
-      lanes.push(lane);
-    }
-    const lane = lanes[idx] ?? 0;
-    const maxLane = Math.max(...lanes, 0);
-    const totalBars = maxLane + 1;
-    const topPad = Math.max(4, (rowHeight - totalBars * (BAR_HEIGHT + BAR_GAP) + BAR_GAP) / 2);
-    return topPad + lane * (BAR_HEIGHT + BAR_GAP);
-  };
+  // getBarYPosition lama (greedy lokal) DIHAPUS — posisi Y kini diambil dari
+  // laneLayoutByEmployee (sumber tunggal yang sama dengan tinggi baris),
+  // dipetakan via computeBarY. Tidak ada lagi kemungkinan tinggi-baris vs
+  // posisi-bar tidak sinkron → tidak ada "menumpuk random".
 
   const getBarColor = (assignment: AssignmentWithRelations) => {
     const typeColor = ASSIGNMENT_COLORS[assignment.type];
@@ -194,6 +181,7 @@ export default function GanttGrid({
         const i = firstVisible + vi;
         const empAssignments = assignmentsByEmployee[emp.id] || [];
         const empLeaves = leavesByEmployee[emp.id] || [];
+        const empLayout = laneLayoutByEmployee[emp.id] || { lanes: new Map<string, number>(), laneCount: 1 };
         const isDragTarget = dragTargetEmployeeId === emp.id;
 
         return (
@@ -289,10 +277,14 @@ export default function GanttGrid({
             ))}
 
             {empAssignments.map((assignment) => {
-              const startX = dateToX(new Date(assignment.startDate), config);
-              const endX = dateToX(new Date(assignment.endDate), config);
-              const barWidth = endX - startX + (config.viewMode === "day" || config.viewMode === "hour" ? config.dayWidth : config.dayWidth / 7);
-              const barY = getBarYPosition(assignment, empAssignments, rowHeights[i]);
+              // getBarGeometry meng-clamp endpoint weekend saat excludeWeekends
+              // ON supaya width tidak overshoot & bar tidak menumpuk.
+              const geo = getBarGeometry(new Date(assignment.startDate), new Date(assignment.endDate), config);
+              if (!geo.visible) return null; // assignment seluruhnya di weekend
+              const startX = geo.x;
+              const barWidth = geo.width;
+              const lane = empLayout.lanes.get(assignment.id) ?? 0;
+              const barY = computeBarY(lane, empLayout.laneCount, rowHeights[i]);
               const aStart = startOfDay(new Date(assignment.startDate)).getTime();
               const aEnd = startOfDay(new Date(assignment.endDate)).getTime();
               const intersectingLeaves = empLeaves.filter((l) => {
