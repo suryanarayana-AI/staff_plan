@@ -3,15 +3,41 @@ import type { Auftrag, Prisma, PrismaClient, Project } from "@prisma/client";
 export const PLANNING_AUFTRAG_STATUSES = ["READY", "ON_PROCESS"] as const;
 
 type PrismaLike = PrismaClient | Prisma.TransactionClient;
+type PlanningProject = Project & {
+  coordinator: string;
+  planningLabel: string;
+};
 type AuftragForProject = Pick<
   Auftrag,
-  "id" | "auftragNr" | "projektId" | "projektname" | "projektort" | "rowColor" | "status" | "linkedProjectId"
+  | "id"
+  | "auftragNr"
+  | "projektId"
+  | "projektname"
+  | "projektort"
+  | "rowColor"
+  | "status"
+  | "linkedProjectId"
+  | "coordinator"
+  | "coordinatorManual"
+  | "projektleitung"
 >;
 
 const DEFAULT_PROJECT_COLOR = "#3B82F6";
 
 function clean(value: string | null | undefined): string {
   return (value ?? "").trim();
+}
+
+function isPlaceholderName(value: string | null | undefined): boolean {
+  const text = clean(value).toUpperCase();
+  return text === "" || text === "-" || text === "?" || text === "N.N." || text === "NN" || text === "TBD" || /^X+$/.test(text);
+}
+
+function coordinatorOf(auftrag: AuftragForProject): string {
+  if (!isPlaceholderName(auftrag.coordinatorManual)) return clean(auftrag.coordinatorManual);
+  if (!isPlaceholderName(auftrag.coordinator)) return clean(auftrag.coordinator);
+  if (!isPlaceholderName(auftrag.projektleitung)) return clean(auftrag.projektleitung);
+  return "";
 }
 
 function projectPayloadFromAuftrag(auftrag: AuftragForProject) {
@@ -24,6 +50,15 @@ function projectPayloadFromAuftrag(auftrag: AuftragForProject) {
     location: clean(auftrag.projektort),
     status: "ACTIVE",
     color: clean(auftrag.rowColor) || DEFAULT_PROJECT_COLOR,
+  };
+}
+
+function withPlanningLabel(project: Project, auftrag: AuftragForProject): PlanningProject {
+  const coordinator = coordinatorOf(auftrag);
+  return {
+    ...project,
+    coordinator,
+    planningLabel: [coordinator, clean(project.code), clean(project.name)].filter(Boolean).join(" - "),
   };
 }
 
@@ -79,20 +114,20 @@ export async function ensurePlanningProjectForAuftrag(
   return project;
 }
 
-export async function syncPlanningProjectsFromAuftraege(db: PrismaLike): Promise<Project[]> {
+export async function syncPlanningProjectsFromAuftraege(db: PrismaLike): Promise<PlanningProject[]> {
   const auftraege = await db.auftrag.findMany({
     where: { status: { in: [...PLANNING_AUFTRAG_STATUSES] } },
     orderBy: [{ tanggalMulai: "asc" }, { createdAt: "desc" }],
   });
 
-  const projects: Project[] = [];
+  const projects: PlanningProject[] = [];
   const seen = new Set<string>();
 
   for (const auftrag of auftraege) {
     const project = await ensurePlanningProjectForAuftrag(db, auftrag);
     if (!project || seen.has(project.id)) continue;
     seen.add(project.id);
-    projects.push(project);
+    projects.push(withPlanningLabel(project, auftrag));
   }
 
   return projects;
