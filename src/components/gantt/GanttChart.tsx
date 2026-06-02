@@ -33,6 +33,10 @@ const API_LEAVES = "/api/leaves";
 const assignmentUrl = (id: string) => `${API_ASSIGNMENTS}/${id}`;
 const leaveUrl = (id: string) => `${API_LEAVES}/${id}`;
 
+function projectDisplayName(project: Project): string {
+  return project.planningLabel || [project.coordinator, project.code, project.name].filter(Boolean).join(" - ");
+}
+
 type Props = {
   employees: Employee[];
   projects: Project[];
@@ -672,7 +676,8 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
     e: React.MouseEvent, a: AssignmentWithRelations, date: Date,
   ) => {
     const emp = employees.find((x) => x.id === a.employeeId);
-    const projectLabel = a.project ? `${a.project.code}` : a.type;
+    const project = a.projectId ? projects.find((p) => p.id === a.projectId) ?? a.project : a.project;
+    const projectLabel = project ? projectDisplayName(project) : a.type;
     const header = emp
       ? `${emp.name} • ${projectLabel} — ${date.toLocaleDateString("id-ID", { day: "2-digit", month: "short" })}`
       : projectLabel;
@@ -681,7 +686,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
       y: e.clientY,
       items: buildLeaveMenuItems(a.employeeId, date, header, { assignment: a }),
     });
-  }, [employees, buildLeaveMenuItems]);
+  }, [employees, projects, buildLeaveMenuItems]);
 
   // --- Delete ---
   const handleDelete = useCallback(async (id: string) => {
@@ -748,6 +753,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
             <GanttHeader config={config} />
             <GanttGrid
               employees={filteredEmployees}
+              projects={projects}
               assignmentsByEmployee={assignmentsByEmployee}
               leavesByEmployee={leavesByEmployee}
               config={config}

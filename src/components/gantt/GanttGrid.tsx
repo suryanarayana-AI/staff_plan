@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import GanttBar, { type RowLayout } from "./GanttBar";
 import LeaveOverlay from "./LeaveOverlay";
-import type { Employee, AssignmentWithRelations, GanttConfig, LeaveWithEmployee } from "@/types";
+import type { Employee, Project, AssignmentWithRelations, GanttConfig, LeaveWithEmployee } from "@/types";
 import {
   dateToX, xToDate, getHeaderDates, isWeekend, isToday,
   ASSIGNMENT_COLORS, BAR_HEIGHT, BAR_GAP, computeRowYOffsets,
@@ -14,6 +14,7 @@ const VIRTUAL_BUFFER = 4;
 
 type Props = {
   employees: Employee[];
+  projects: Project[];
   assignmentsByEmployee: Record<string, AssignmentWithRelations[]>;
   leavesByEmployee: Record<string, LeaveWithEmployee[]>;
   config: GanttConfig;
@@ -35,7 +36,7 @@ type Props = {
 };
 
 export default function GanttGrid({
-  employees, assignmentsByEmployee, leavesByEmployee, config, rowHeights,
+  employees, projects, assignmentsByEmployee, leavesByEmployee, config, rowHeights,
   conflictIds, dragTargetEmployeeId,
   scrollTop, viewportHeight, gridContainerRef,
   onBarUpdate, onBarClick, onEmptyClick, onDragOverEmployee, onLeaveClick,
@@ -44,6 +45,7 @@ export default function GanttGrid({
   const dates = getHeaderDates(config);
   const yOffsets = useMemo(() => computeRowYOffsets(rowHeights), [rowHeights]);
   const totalHeight = rowHeights.reduce((s, h) => s + h, 0);
+  const projectsById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 
   const rowLayouts = useMemo<RowLayout[]>(() =>
     employees.map((emp, i) => ({ employeeId: emp.id, top: yOffsets[i], height: rowHeights[i] })),
@@ -162,7 +164,8 @@ export default function GanttGrid({
     if (assignment.type === "DAY_OFF") return "Day Off";
     if (assignment.type === "TRAINING") return "Training";
     if (assignment.type === "PROJEKTPLANUNG") return "Projektplanung";
-    if (assignment.project) return `${assignment.project.code} - ${assignment.project.location}`;
+    const project = assignment.projectId ? projectsById.get(assignment.projectId) ?? assignment.project : assignment.project;
+    if (project) return project.planningLabel || [project.coordinator, project.code, project.name].filter(Boolean).join(" - ");
     return "Unassigned";
   };
 
