@@ -13,7 +13,11 @@ export type Project = {
   location: string;
   status: string;
   color: string;
+  coordinator?: string;
+  planningLabel?: string;
 };
+
+export type DeadlineMark = "" | "ON_TIME" | "LATE_SEND" | "OVER_CUSTOMER";
 
 export type Assignment = {
   id: string;
@@ -30,8 +34,6 @@ export type AssignmentWithRelations = Assignment & {
   project: Project | null;
   employee: Employee;
 };
-
-export type DeadlineMark = "" | "ON_TIME" | "LATE_SEND" | "OVER_CUSTOMER";
 
 // ─── Leave / Izin ────────────────────────────
 export type LeaveType = "SAKIT" | "CUTI" | "IZIN_PRIBADI" | "DINAS_LUAR";

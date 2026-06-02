@@ -34,6 +34,10 @@ type Props = {
   onExcludeWeekendsChange: (v: boolean) => void;
 };
 
+function projectDisplayName(project: Project): string {
+  return project.planningLabel || [project.coordinator, project.code, project.name].filter(Boolean).join(" - ");
+}
+
 // Reusable hover helpers
 const hoverIn = (e: React.MouseEvent) => {
   (e.currentTarget as HTMLElement).style.background = "var(--nav-hover-bg)";
@@ -337,7 +341,7 @@ export default function GanttToolbar({
 
         {[
           { value: filterEmployeeId, onChange: onFilterEmployeeChange, placeholder: "All Employees", options: employees.map(e => ({ value: e.id, label: e.name })) },
-          { value: filterProjectId, onChange: onFilterProjectChange, placeholder: "All Projects", options: projects.map(p => ({ value: p.id, label: `${p.code} – ${p.name}` })) },
+          { value: filterProjectId, onChange: onFilterProjectChange, placeholder: "All Projects", options: projects.map(p => ({ value: p.id, label: projectDisplayName(p) })) },
         ].map(({ value, onChange, placeholder, options }, idx) => (
           <div key={idx} className="relative">
             <select
