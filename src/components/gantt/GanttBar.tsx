@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useCallback, useState, useEffect } from "react";
-import { addDays, format, startOfDay } from "date-fns";
-import type { AssignmentWithRelations, DeadlineMark, GanttConfig, LeaveWithEmployee } from "@/types";
+import { format } from "date-fns";
+import type { AssignmentWithRelations, GanttConfig, LeaveWithEmployee } from "@/types";
 import {
   dateToX, xToDate, snapToGrid, BAR_HEIGHT, getHeaderHeight,
   leaveHours, FULL_WORKDAY_HOURS,
-  WORK_DAY_START_MIN, WORK_DAY_SPAN_MIN, isWeekend,
+  WORK_DAY_START_MIN, WORK_DAY_SPAN_MIN,
+  computeWeekendGaps,
 } from "@/lib/gantt-utils";
 
 export type RowLayout = { employeeId: string; top: number; height: number };
@@ -31,84 +32,6 @@ type Props = {
 };
 
 type DragType = "move" | "resize-left" | "resize-right" | null;
-
-const DEADLINE_MARK_STYLES: Record<Exclude<DeadlineMark, "">, { color: string; label: string }> = {
-  ON_TIME: { color: "#059669", label: "Tepat waktu (Sesuai tanggal Send)" },
-  LATE_SEND: { color: "#F59E0B", label: "Melewati tanggal Send" },
-  OVER_CUSTOMER: { color: "#EF4444", label: "Melewati tanggal To Customer" },
-};
-
-type BreakInterval = { start: number; end: number };
-type VisualSegment = { left: number; width: number; start: Date; end: Date };
-
-function addBreakInterval(intervals: BreakInterval[], start: number, end: number, maxWidth: number) {
-  const s = Math.max(0, start);
-  const e = Math.min(maxWidth, end);
-  if (e > s) intervals.push({ start: s, end: e });
-}
-
-function buildBreakMask(intervals: BreakInterval[], width: number): string | undefined {
-  if (intervals.length === 0 || width <= 0) return undefined;
-  intervals.sort((a, b) => a.start - b.start);
-
-  const merged: BreakInterval[] = [];
-  for (const interval of intervals) {
-    const last = merged[merged.length - 1];
-    if (last && interval.start <= last.end) last.end = Math.max(last.end, interval.end);
-    else merged.push({ ...interval });
-  }
-
-  const stops: string[] = [];
-  let cursor = 0;
-  for (const interval of merged) {
-    if (interval.start > cursor) stops.push(`black ${cursor}px`, `black ${interval.start}px`);
-    stops.push(`transparent ${interval.start}px`, `transparent ${interval.end}px`);
-    cursor = interval.end;
-  }
-  if (cursor < width) stops.push(`black ${cursor}px`, `black ${width}px`);
-
-  return `linear-gradient(to right, ${stops.join(", ")})`;
-}
-
-function buildWorkdaySegments(
-  assignment: AssignmentWithRelations,
-  config: GanttConfig,
-  barX: number,
-  barWidth: number,
-  dayWidth: number,
-): VisualSegment[] {
-  if (config.excludeWeekends) {
-    return [{ left: 0, width: barWidth, start: new Date(assignment.startDate), end: new Date(assignment.endDate) }];
-  }
-
-  const segments: VisualSegment[] = [];
-  let segmentStart: Date | null = null;
-  let segmentEnd: Date | null = null;
-  let day = startOfDay(new Date(assignment.startDate));
-  const lastDay = startOfDay(new Date(assignment.endDate));
-
-  const flush = () => {
-    if (!segmentStart || !segmentEnd) return;
-    const left = Math.max(0, dateToX(segmentStart, config) - barX);
-    const right = Math.min(barWidth, dateToX(segmentEnd, config) - barX + dayWidth);
-    if (right > left) segments.push({ left, width: right - left, start: segmentStart, end: segmentEnd });
-    segmentStart = null;
-    segmentEnd = null;
-  };
-
-  while (day <= lastDay) {
-    if (isWeekend(day)) {
-      flush();
-    } else {
-      if (!segmentStart) segmentStart = day;
-      segmentEnd = day;
-    }
-    day = addDays(day, 1);
-  }
-  flush();
-
-  return segments;
-}
 
 // ─── Position computation strategy ───────────────────────────────────────────
 //
@@ -174,8 +97,7 @@ export default function GanttBar({
   const positionKey = `${x}:${y}:${width}`;
   useEffect(() => {
     if (committedPos !== null && dragTypeRef.current === null) {
-      const raf = requestAnimationFrame(() => setCommittedPos(null));
-      return () => cancelAnimationFrame(raf);
+      setCommittedPos(null);
     }
   }, [positionKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -280,7 +202,7 @@ export default function GanttBar({
         if (rawEnd >= rawStart) onUpdate(assignment.id, rawStart, rawEnd);
       }
     }
-  }, [config, assignment, onUpdate, getEmployeeAtClientY, onDragOverEmployee, setOffset, y]);
+  }, [config, assignment, onUpdate, getEmployeeAtClientY, onDragOverEmployee, setOffset]);
 
   const handleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -332,15 +254,10 @@ export default function GanttBar({
     }
   }
 
-  const deadlineMarkInfo = assignment.deadlineMark
-    ? DEADLINE_MARK_STYLES[assignment.deadlineMark as Exclude<DeadlineMark, "">]
-    : null;
-
   const tooltipLines = [
     label,
     `${format(new Date(assignment.startDate), "dd MMM yyyy")} → ${format(new Date(assignment.endDate), "dd MMM yyyy")}`,
     assignment.employee?.name ? `Employee: ${assignment.employee.name}` : "",
-    deadlineMarkInfo ? `Mark: ${deadlineMarkInfo.label}` : "",
     assignment.notes ? `Notes: ${assignment.notes}` : "",
     izinLine,
     hasConflict ? "⚠ Scheduling conflict" : "",
@@ -354,26 +271,57 @@ export default function GanttBar({
     config.viewMode === "day" || config.viewMode === "hour"
       ? config.dayWidth
       : config.dayWidth / 7;
-  const segments = buildWorkdaySegments(assignment, config, curX, curW, dayCellWidth);
-  const firstSegment = segments[0];
-  const lastSegment = segments[segments.length - 1];
+  const notchMask = (() => {
+    if (curW <= 0) return undefined;
+    const barX = curX;
+    type Notch = { start: number; end: number };
+    const notches: Notch[] = [];
 
-  const getLeaveMask = (segment: VisualSegment): string | undefined => {
-    const breaks: BreakInterval[] = [];
-    const segmentX = curX + segment.left;
-    for (const l of intersectingLeaves || []) {
+    // 1) Carve-out cuti parsial (partial-day leaves) — perilaku lama.
+    for (const l of intersectingLeaves ?? []) {
       const hrs = leaveHours(l.startMinute, l.endMinute);
       if (hrs >= FULL_WORKDAY_HOURS) continue; // full-day leaves hide the bar differently — skip
       const cellX = dateToX(new Date(l.date), config);
       const startFrac = (l.startMinute - WORK_DAY_START_MIN) / WORK_DAY_SPAN_MIN;
       const endFrac = (l.endMinute - WORK_DAY_START_MIN) / WORK_DAY_SPAN_MIN;
-      const nx = cellX - segmentX + startFrac * dayCellWidth;
+      const nx = cellX - barX + startFrac * dayCellWidth;
       const nw = (endFrac - startFrac) * dayCellWidth;
-      addBreakInterval(breaks, nx, nx + nw, segment.width);
+      const s = Math.max(0, nx);
+      const e = Math.min(curW, nx + nw);
+      if (e > s) notches.push({ start: s, end: e });
     }
 
-    return buildBreakMask(breaks, segment.width);
-  };
+    // 2) Gap weekend — bar yang melewati Sabtu-Minggu "membelah diri" jadi
+    //    segmen terpisah (lanjut di Senin). Hanya dihitung saat IDLE supaya
+    //    sejajar dengan grid (saat drag, curX != dateToX(startDate) sehingga
+    //    gap bisa misalign; mask sementara dimatikan, recompute setelah drop).
+    if (!isDragging) {
+      for (const g of computeWeekendGaps(
+        new Date(assignment.startDate), new Date(assignment.endDate), config, barX, curW,
+      )) {
+        notches.push(g);
+      }
+    }
+
+    if (notches.length === 0) return undefined;
+    notches.sort((a, b) => a.start - b.start);
+    // Merge touching/overlapping intervals
+    const merged: Notch[] = [];
+    for (const n of notches) {
+      const last = merged[merged.length - 1];
+      if (last && n.start <= last.end) last.end = Math.max(last.end, n.end);
+      else merged.push({ ...n });
+    }
+    const stops: string[] = [];
+    let cursor = 0;
+    for (const n of merged) {
+      if (n.start > cursor) stops.push(`black ${cursor}px`, `black ${n.start}px`);
+      stops.push(`transparent ${n.start}px`, `transparent ${n.end}px`);
+      cursor = n.end;
+    }
+    if (cursor < curW) stops.push(`black ${cursor}px`, `black ${curW}px`);
+    return `linear-gradient(to right, ${stops.join(", ")})`;
+  })();
 
   return (
     <div
@@ -383,97 +331,59 @@ export default function GanttBar({
       onContextMenu={handleContextMenu}
       title={!isDragging ? tooltip : undefined}
     >
-      {firstSegment && (
-        <div
-          className="absolute top-0 z-30 h-full w-2 cursor-w-resize"
-          style={{ left: firstSegment.left }}
-          onPointerDown={(e) => handlePointerDown(e, "resize-left")}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-        />
-      )}
+      {/* Left resize handle */}
+      <div
+        className="absolute left-0 top-0 z-10 h-full w-2 cursor-w-resize"
+        onPointerDown={(e) => handlePointerDown(e, "resize-left")}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+      />
+      
+      {/* Bar body */}
+      <div
+        className="flex h-full items-center overflow-hidden rounded-md border px-2 text-xs font-medium leading-tight cursor-grab active:cursor-grabbing"
+        style={{
+          backgroundColor: color.bg,
+          borderColor: hasConflict ? "#EF4444" : color.border,
+          color: color.text,
+          opacity: isDragging ? 0.9 : 1,
+          boxShadow: hasConflict
+            ? "0 0 0 1.5px #EF4444"
+            : isDragging
+            ? "0 4px 12px rgba(0,0,0,0.15), 0 0 0 1px rgba(59,130,246,0.5)"
+            : undefined,
+          // Mask carves out notches where partial-day leaves intersect this
+          // bar, so the assignment visibly "breaks" over the izin window.
+          ...(notchMask
+            ? {
+                WebkitMaskImage: notchMask,
+                maskImage: notchMask,
+                WebkitMaskSize: "100% 100%",
+                maskSize: "100% 100%",
+              }
+            : {}),
+        }}
+        onPointerDown={(e) => handlePointerDown(e, "move")}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+      >
+        <span className="truncate flex-1">{label}</span>
+        {hasConflict && (
+          <span className="ml-1 shrink-0 text-red-500" title="Scheduling conflict">
+            <svg className="h-3 w-3" fill="currentColor" viewBox="0 0 20 20">
+              <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+            </svg>
+          </span>
+        )}
+      </div>
 
-      {segments.map((segment, index) => {
-        const leaveMask = getLeaveMask(segment);
-        const isLastSegment = segment === lastSegment;
-        const deadlineMarkWidth = Math.min(Math.max(dayCellWidth, 18), segment.width);
-
-        return (
-          <div
-            key={`${segment.start.toISOString()}-${index}`}
-            className="absolute top-0 flex h-full items-center overflow-hidden rounded-md border px-2 text-xs font-medium leading-tight cursor-grab active:cursor-grabbing"
-            style={{
-              left: segment.left,
-              width: segment.width,
-              backgroundColor: color.bg,
-              borderColor: isDragging ? "#3B82F6" : hasConflict ? "#EF4444" : color.border,
-              color: color.text,
-              opacity: isDragging ? 0.9 : 1,
-              transform: isDragging ? "translateY(-2px)" : undefined,
-              transition: isDragging ? undefined : "box-shadow 120ms ease, transform 120ms ease, border-color 120ms ease",
-              boxShadow: hasConflict
-                ? "0 0 0 1.5px #EF4444"
-                : isDragging
-                ? "0 8px 18px rgba(0,0,0,0.22), 0 0 0 2px rgba(59,130,246,0.75)"
-                : undefined,
-              ...(leaveMask
-                ? {
-                    WebkitMaskImage: leaveMask,
-                    maskImage: leaveMask,
-                    WebkitMaskSize: "100% 100%",
-                    maskSize: "100% 100%",
-                  }
-                : {}),
-            }}
-            onPointerDown={(e) => handlePointerDown(e, "move")}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-          >
-            <span className="truncate flex-1">{label}</span>
-            {hasConflict && (
-              <span className="ml-1 shrink-0 text-red-500" title="Scheduling conflict">
-                <svg className="h-3 w-3" fill="currentColor" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-                </svg>
-              </span>
-            )}
-            {deadlineMarkInfo && isLastSegment && (
-              <div
-                className="pointer-events-none absolute top-0 z-20 flex h-full items-center justify-center"
-                style={{
-                  right: 0,
-                  width: deadlineMarkWidth,
-                  color: deadlineMarkInfo.color,
-                }}
-                aria-hidden="true"
-              >
-                <svg
-                  className="h-full w-full"
-                  viewBox="0 0 100 48"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={7}
-                  strokeLinecap="round"
-                  vectorEffect="non-scaling-stroke"
-                >
-                  <path d="M4 44L96 4" />
-                  <path d="M4 4L96 44" />
-                </svg>
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {lastSegment && (
-        <div
-          className="absolute top-0 z-30 h-full w-2 cursor-e-resize"
-          style={{ left: Math.max(0, lastSegment.left + lastSegment.width - 8) }}
-          onPointerDown={(e) => handlePointerDown(e, "resize-right")}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-        />
-      )}
+      {/* Right resize handle */}
+      <div
+        className="absolute right-0 top-0 z-10 h-full w-2 cursor-e-resize"
+        onPointerDown={(e) => handlePointerDown(e, "resize-right")}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+      />
     </div>
   );
 }

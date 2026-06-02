@@ -12,10 +12,11 @@ import GanttContextMenu, { type ContextMenuItem } from "./GanttContextMenu";
 import ToastContainer from "./Toast";
 import { useToast } from "@/hooks/useToast";
 import { useUndoRedo } from "@/hooks/useUndoRedo";
-import type { Employee, Project, AssignmentWithRelations, ViewMode, GanttConfig, LeaveWithEmployee, LeaveType, LeaveStatus, DeadlineMark } from "@/types";
+import type { Employee, Project, AssignmentWithRelations, ViewMode, GanttConfig, LeaveWithEmployee, LeaveType, LeaveStatus } from "@/types";
 import {
   getDefaultConfig, getTotalWidth, SIDEBAR_WIDTH, getRowHeight, getHeaderHeight,
   navigatePeriod, navigateToToday, getTodayScrollX, detectConflicts,
+  computeLaneLayout,
   dateToX, xToDate,
   pxPerDayFromConfig, modeForPxPerDay, dayWidthFromPxPerDay, clampPxPerDay,
   MIN_PX_PER_DAY, MAX_PX_PER_DAY, ZOOM_FACTOR,
@@ -46,41 +47,9 @@ type Props = {
  * Compute max overlap per employee using a sweep-line algorithm — O(n log n)
  * instead of the previous O(n²) brute-force approach.
  */
-function computeOverlapCounts(
-  employees: Employee[],
-  assignmentsByEmployee: Record<string, AssignmentWithRelations[]>,
-): Record<string, number> {
-  const counts: Record<string, number> = {};
-
-  for (const emp of employees) {
-    const list = assignmentsByEmployee[emp.id] || [];
-    if (list.length <= 1) {
-      counts[emp.id] = Math.max(1, list.length);
-      continue;
-    }
-
-    // Build sweep events: +1 at start, -1 just after end
-    const events: [number, number][] = [];
-    for (const a of list) {
-      const s = new Date(a.startDate).getTime();
-      const e = new Date(a.endDate).getTime();
-      events.push([s, 1]);
-      events.push([e + 1, -1]); // +1ms so that touching endpoints still overlap
-    }
-    // Sort by time, then opens (+1) before closes (-1) at same time
-    events.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
-
-    let active = 0;
-    let max = 0;
-    for (const [, delta] of events) {
-      active += delta;
-      if (active > max) max = active;
-    }
-    counts[emp.id] = max;
-  }
-
-  return counts;
-}
+// computeOverlapCounts DIHAPUS — digantikan computeLaneLayout (lib/gantt-utils)
+// yang jadi satu sumber kebenaran untuk lane + tinggi baris. Mencegah bug
+// "menumpuk random" akibat dua algoritma overlap yang dulu beda definisi.
 
 export default function GanttChart({ employees, projects, assignments, leaves, onAssignmentsChange, onLeavesChange }: Props) {
   const [viewMode, setViewMode] = useState<ViewMode>("week");
@@ -187,15 +156,20 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
     return map;
   }, [filteredEmployees, leaves]);
 
-  // Fix #3: Sweep-line algorithm for overlap — O(n log n) instead of O(n²)
-  const overlapCounts = useMemo(
-    () => computeOverlapCounts(filteredEmployees, assignmentsByEmployee),
-    [filteredEmployees, assignmentsByEmployee],
-  );
+  // Layout engine TUNGGAL: lane per assignment + jumlah lane, dihitung SEKALI
+  // per employee. Dipakai untuk tinggi baris DAN posisi Y bar (lihat GanttGrid)
+  // — menghilangkan bug "menumpuk random" akibat dua algoritma yang dulu beda.
+  const laneLayoutByEmployee = useMemo(() => {
+    const map: Record<string, { lanes: Map<string, number>; laneCount: number }> = {};
+    for (const emp of filteredEmployees) {
+      map[emp.id] = computeLaneLayout(assignmentsByEmployee[emp.id] || []);
+    }
+    return map;
+  }, [filteredEmployees, assignmentsByEmployee]);
 
   const rowHeights = useMemo(() =>
-    filteredEmployees.map((emp) => getRowHeight(overlapCounts[emp.id] || 1)),
-    [filteredEmployees, overlapCounts]
+    filteredEmployees.map((emp) => getRowHeight(laneLayoutByEmployee[emp.id]?.laneCount || 1)),
+    [filteredEmployees, laneLayoutByEmployee]
   );
 
   const conflictIds = useMemo(() => detectConflicts(assignments), [assignments]);
@@ -424,7 +398,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
   // --- Modal save ---
   const handleModalSave = useCallback(async (data: {
     employeeId: string; projectId: string | null; type: string;
-    startDate: string; endDate: string; notes: string; deadlineMark: DeadlineMark;
+    startDate: string; endDate: string; notes: string;
   }) => {
     const signal = makeFetchSignal();
 
@@ -749,6 +723,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
             <GanttGrid
               employees={filteredEmployees}
               assignmentsByEmployee={assignmentsByEmployee}
+              laneLayoutByEmployee={laneLayoutByEmployee}
               leavesByEmployee={leavesByEmployee}
               config={config}
               rowHeights={rowHeights}

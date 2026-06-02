@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 const DEADLINE_MARKS = new Set(["", "ON_TIME", "LATE_SEND", "OVER_CUSTOMER"]);
 
-function normalizeDeadlineMark(value: unknown) {
+function deadlineMarkOf(value: unknown): string {
   return typeof value === "string" && DEADLINE_MARKS.has(value) ? value : "";
 }
 
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
       startDate: new Date(body.startDate),
       endDate: new Date(body.endDate),
       notes: body.notes || "",
-      deadlineMark: normalizeDeadlineMark(body.deadlineMark),
+      deadlineMark: deadlineMarkOf(body.deadlineMark),
       createdById: body.createdById || null,
     },
     include: {

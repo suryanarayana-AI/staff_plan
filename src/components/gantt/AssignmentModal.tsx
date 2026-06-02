@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { format } from "date-fns";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import type { Employee, Project, AssignmentWithRelations, DeadlineMark } from "@/types";
+import type { Employee, Project, AssignmentWithRelations } from "@/types";
 
 type Props = {
   assignment: AssignmentWithRelations | null;
@@ -11,7 +11,7 @@ type Props = {
   projects: Project[];
   prefilledEmployeeId: string;
   prefilledStartDate: Date | null;
-  onSave: (data: { employeeId: string; projectId: string | null; type: string; startDate: string; endDate: string; notes: string; deadlineMark: DeadlineMark }) => Promise<void>;
+  onSave: (data: { employeeId: string; projectId: string | null; type: string; startDate: string; endDate: string; notes: string }) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
   onClose: () => void;
 };
@@ -34,13 +34,6 @@ const ASSIGNMENT_TYPES = [
   },
 ] as const;
 
-const DEADLINE_MARKS: { value: DeadlineMark; label: string; color: string }[] = [
-  { value: "", label: "No mark", color: "transparent" },
-  { value: "ON_TIME", label: "Tepat waktu (Sesuai tanggal Send)", color: "#059669" },
-  { value: "LATE_SEND", label: "Melewati tanggal Send", color: "#F59E0B" },
-  { value: "OVER_CUSTOMER", label: "Melewati tanggal To Customer", color: "#EF4444" },
-];
-
 // Shared input style using CSS variables
 const inputStyle: React.CSSProperties = {
   background: "var(--input-bg)",
@@ -55,12 +48,17 @@ const inputStyle: React.CSSProperties = {
 };
 const inputCls = "focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-colors disabled:opacity-50";
 
+function projectDisplayName(project: Project): string {
+  return project.planningLabel || [project.coordinator, project.code, project.name].filter(Boolean).join(" - ");
+}
+
 export default function AssignmentModal({
   assignment, employees, projects, prefilledEmployeeId, prefilledStartDate,
   onSave, onDelete, onClose,
 }: Props) {
   const isEdit = !!assignment;
   const dialogRef = useRef<HTMLDivElement>(null);
+  const projectDropdownRef = useRef<HTMLDivElement>(null);
 
   const [employeeId, setEmployeeId] = useState(assignment?.employeeId || prefilledEmployeeId || "");
   const [type, setType] = useState(assignment?.type || "PROJECT");
@@ -75,11 +73,11 @@ export default function AssignmentModal({
     : prefilledStartDate ? format(new Date(prefilledStartDate.getTime() + 6 * 86400000), "yyyy-MM-dd")
     : format(new Date(Date.now() + 6 * 86400000), "yyyy-MM-dd")
   );
-  const [deadlineMark, setDeadlineMark] = useState<DeadlineMark>(assignment?.deadlineMark || "");
   const [notes, setNotes] = useState(assignment?.notes || "");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -100,12 +98,23 @@ export default function AssignmentModal({
     return () => document.removeEventListener("keydown", handler);
   }, [onClose, showDeleteConfirm]);
 
+  useEffect(() => {
+    if (!projectMenuOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (projectDropdownRef.current && !projectDropdownRef.current.contains(e.target as Node)) {
+        setProjectMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [projectMenuOpen]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
     setSaving(true);
     try {
-      await onSave({ employeeId, projectId: type === "PROJECT" ? projectId || null : null, type, startDate: new Date(startDate).toISOString(), endDate: new Date(endDate).toISOString(), notes, deadlineMark });
+      await onSave({ employeeId, projectId: type === "PROJECT" ? projectId || null : null, type, startDate: new Date(startDate).toISOString(), endDate: new Date(endDate).toISOString(), notes });
     } finally { setSaving(false); }
   };
 
@@ -121,6 +130,7 @@ export default function AssignmentModal({
   const projectOptions = assignment?.project && !projects.some((p) => p.id === assignment.project?.id)
     ? [assignment.project, ...projects]
     : projects;
+  const activeProjectOptions = projectOptions.filter((p) => p.status === "ACTIVE" || p.id === assignment?.projectId);
   const selectedProject = projectOptions.find((p) => p.id === projectId);
 
   const labelStyle: React.CSSProperties = { color: "var(--text-muted)", fontSize: "0.75rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" };
@@ -129,7 +139,7 @@ export default function AssignmentModal({
     <>
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
         <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-title"
-          className="w-full max-w-md rounded-2xl shadow-2xl mx-4"
+          className="w-full max-w-lg rounded-2xl shadow-2xl mx-4"
           style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}
         >
           {/* Header */}
@@ -197,15 +207,84 @@ export default function AssignmentModal({
             {type === "PROJECT" && (
               <div>
                 <label className="mb-1.5 block" style={labelStyle}>Project</label>
-                <div className="relative">
-                  <select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={busy} className={inputCls} style={inputStyle}>
-                    <option value="">Select project…</option>
-                    {projectOptions
-                      .filter((p) => p.status === "ACTIVE" || p.id === assignment?.projectId)
-                      .map((p) => <option key={p.id} value={p.id}>{p.code} – {p.name} ({p.location})</option>)}
-                  </select>
-                  {selectedProject?.color && (
-                    <div className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full border border-white/50" style={{ backgroundColor: selectedProject.color }} />
+                <div ref={projectDropdownRef} className="relative">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setProjectMenuOpen((open) => !open)}
+                    className={`${inputCls} flex min-h-12 w-full items-center gap-2 pr-9 text-left disabled:opacity-50`}
+                    style={{ ...inputStyle, padding: "0.55rem 2.25rem 0.55rem 0.75rem" }}
+                  >
+                    {selectedProject ? (
+                      <>
+                        <span
+                          className="h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/50"
+                          style={{ backgroundColor: selectedProject.color }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold leading-snug break-words" style={{ color: "var(--input-text)" }}>
+                            {projectDisplayName(selectedProject)}
+                          </span>
+                          {!selectedProject.planningLabel && selectedProject.location && (
+                            <span className="mt-0.5 block text-xs leading-snug break-words" style={{ color: "var(--text-muted)" }}>
+                              {selectedProject.location}
+                            </span>
+                          )}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-sm" style={{ color: "var(--text-muted)" }}>Select project...</span>
+                    )}
+                    <svg
+                      className={`pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-transform ${projectMenuOpen ? "rotate-180" : ""}`}
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={2}
+                      stroke="currentColor"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                    </svg>
+                  </button>
+
+                  {projectMenuOpen && (
+                    <div
+                      className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg py-1 shadow-xl"
+                      style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}
+                    >
+                      <button
+                        type="button"
+                        className="flex w-full px-3 py-2 text-left text-sm transition-colors"
+                        style={{ color: "var(--text-muted)" }}
+                        onClick={() => { setProjectId(""); setProjectMenuOpen(false); }}
+                      >
+                        Select project...
+                      </button>
+                      {activeProjectOptions.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="flex w-full items-start gap-2 px-3 py-2.5 text-left transition-colors"
+                          style={{
+                            background: p.id === projectId ? "var(--nav-active-bg)" : "transparent",
+                            color: "var(--text-primary)",
+                          }}
+                          onMouseEnter={(e) => { if (p.id !== projectId) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+                          onMouseLeave={(e) => { if (p.id !== projectId) (e.currentTarget as HTMLButtonElement).style.background = "transparent"; }}
+                          onClick={() => { setProjectId(p.id); setProjectMenuOpen(false); }}
+                        >
+                          <span className="mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/50" style={{ backgroundColor: p.color }} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-semibold leading-snug break-words">{projectDisplayName(p)}</span>
+                            {!p.planningLabel && p.location && (
+                              <span className="mt-0.5 block text-xs leading-snug break-words" style={{ color: "var(--text-muted)" }}>
+                                {p.location}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>
@@ -229,39 +308,6 @@ export default function AssignmentModal({
                     <input type="date" value={value} onChange={(e) => onChange(e.target.value)} required disabled={busy} min={min} className={inputCls} style={inputStyle} />
                   </div>
                 ))}
-              </div>
-            </div>
-
-            {/* Mark */}
-            <div>
-              <label className="mb-1.5 block" style={labelStyle}>Mark</label>
-              <div className="flex items-center gap-2">
-                <select
-                  value={deadlineMark}
-                  onChange={(e) => setDeadlineMark(e.target.value as DeadlineMark)}
-                  disabled={busy}
-                  className={inputCls}
-                  style={inputStyle}
-                >
-                  {DEADLINE_MARKS.map((mark) => (
-                    <option key={mark.value || "NONE"} value={mark.value}>{mark.label}</option>
-                  ))}
-                </select>
-                {deadlineMark && (
-                  <span
-                    className="flex h-9 w-11 flex-shrink-0 items-center justify-center rounded-lg border"
-                    style={{
-                      borderColor: DEADLINE_MARKS.find((m) => m.value === deadlineMark)?.color,
-                      color: DEADLINE_MARKS.find((m) => m.value === deadlineMark)?.color,
-                    }}
-                    title="Tanda akan tampil 1 hari di ujung kanan assignment"
-                  >
-                    <svg className="h-5 w-8" viewBox="0 0 40 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">
-                      <path d="M2 22L38 2" />
-                      <path d="M2 2L38 22" />
-                    </svg>
-                  </span>
-                )}
               </div>
             </div>
 
