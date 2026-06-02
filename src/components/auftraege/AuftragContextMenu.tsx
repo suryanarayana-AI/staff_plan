@@ -30,10 +30,10 @@ export type ContextMenuState = {
 const STATUS_LABEL: Record<string, string> = {
   AUFTRAG:          "Auftrag",
   PROJECT_INFO:     "Project Info",
-  READY:            "Ready",
+  READY:            "Project Ready",
   ON_PROCESS:       "On Process",
   NILAI_STAFF:      "Nilai Staff",
-  SELESAI:          "Selesai",
+  SELESAI:          "Selesai", 
 };
 
 const STATUS_COLOR: Record<string, string> = {
@@ -146,7 +146,7 @@ export default function AuftragContextMenu({
           style={{ borderColor: "var(--border)" }}
         >
           <div className="text-[10px] uppercase tracking-widest opacity-40 mb-0.5">
-            Project
+            Auftrag
           </div>
           <div className="font-mono text-xs opacity-80 truncate">
             {menu.clickedInfo?.auftragNr || "-"}
@@ -173,20 +173,20 @@ export default function AuftragContextMenu({
       {!isMulti && (
         <button
           onClick={() => { onEdit(menu.clickedId); onClose(); }}
-          className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-[var(--background)] transition-colors"
+          className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-[var(--nav-hover-bg)] transition-colors"
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0 opacity-70">
             <path d="M8.5 1.5l2 2L4 10H2v-2L8.5 1.5z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
-          Edit project
+          Edit auftrag
         </button>
       )}
 
       {/* Copy untuk Excel — count suffix saat multi */}
       <button
         onClick={() => { onCopyExcel(menu.targetIds); onClose(); }}
-        title="Salin baris ke clipboard dengan format Excel template (NO 61'3265.0000, tgl dd.mm.yy, koord slash, warna preserved)"
-        className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-[var(--background)] transition-colors"
+        title="Salin baris ke clipboard dengan format Excel-ready (TSV)"
+        className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-[var(--nav-hover-bg)] transition-colors"
       >
         <span className="text-sm shrink-0" aria-hidden>📋</span>
         Copy untuk Excel{isMulti ? ` (${menu.targetIds.length})` : ""}
@@ -203,7 +203,7 @@ export default function AuftragContextMenu({
             <button
               key={s}
               onClick={() => { onMove(menu.targetIds, s); onClose(); }}
-              className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-[var(--background)] transition-colors"
+              className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-[var(--nav-hover-bg)] transition-colors"
             >
               <span
                 className="w-2 h-2 rounded-full shrink-0"

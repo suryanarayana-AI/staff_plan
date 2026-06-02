@@ -206,8 +206,9 @@ export async function POST(req: NextRequest) {
     }
     const key = `${auftragNr}|${docType}`;
     if (keptMap.has(key)) {
+      const prev = keptMap.get(key)!;
       warnings.push(
-        `Beberapa file punya Auftrag ${auftragNr} (${docType === "project_info" ? "Project Info" : "Auftrag"}) yang sama dalam satu upload — hanya file terakhir yang disimpan.`
+        `Auftrag ${auftragNr} (${docType === "project_info" ? "Project Info" : "Auftrag"}) muncul di beberapa file dalam satu upload: "${prev.it.filename ?? "?"}" dan "${it.filename ?? "?"}" — hanya file terakhir yang disimpan.`
       );
     }
     keptMap.set(key, { it, d, docType, auftragNr, projektId });

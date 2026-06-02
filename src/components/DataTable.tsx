@@ -35,6 +35,7 @@ export type DTColumn<T> = {
 export type SortState = { id: string; dir: "asc" | "desc" } | null;
 
 const VIRTUALIZE_THRESHOLD = 80;
+const DEFAULT_COL_WIDTH = 100;  // webapp DEFAULT_COL_WIDTH_PX
 
 // Metrik ukuran PERSIS webapp ProjectTable (TableViewControls.DENSITY_CONFIG +
 // ROW_HEIGHT_BY_DENSITY). 3 mode density. py = padding vertikal sel data;
@@ -220,10 +221,11 @@ export default function DataTable<T>({
   );
 
   // ── Design tokens ──────────────────────────────────────────────────────────
-  // Super-header: lebih gelap, border-bottom tebal sebagai visual anchor
-  const SUPER_BG = "var(--bg-muted)";
-  // Sub-header: sedikit lebih terang dari super
-  const SUB_BG = "var(--bg-subtle)";
+  // Header bg: default ada gradasi (super lebih gelap dari sub). Konsumen bisa
+  // override jadi 1 warna lewat --dt-header-bg (mis. Aufträge → var(--card)
+  // putih, mengikuti webapp ProjectTable).
+  const SUPER_BG = "var(--dt-header-bg, var(--bg-muted))";
+  const SUB_BG = "var(--dt-header-bg, var(--bg-subtle))";
 
   // Sticky column shadow — separator visual antara frozen dan scrollable
   const stickyColShadow = "4px 0 8px -2px rgba(0,0,0,0.08)";
@@ -286,8 +288,18 @@ export default function DataTable<T>({
           width: "max-content",
           minWidth: "100%",
           fontSize: "0.75rem", // text-xs base (webapp ProjectTable)
+          tableLayout: "fixed", // webapp: lebar kolom = <col> (authoritative, bukan konten)
         }}
       >
+        {/* Colgroup — lebar kolom eksplisit (PERSIS webapp ProjectTable).
+            Dengan table-layout:fixed, browser pakai width <col> sebagai
+            authoritative, jadi lebar kolom konsisten & sticky-offset tepat. */}
+        <colgroup>
+          {selectable && <col style={{ width: 40 }} />}
+          {columns.map((c) => (
+            <col key={c.id} style={{ width: c.width ?? DEFAULT_COL_WIDTH }} />
+          ))}
+        </colgroup>
         {/* ════════════════════════════════════════════════════════════════
             THEAD — 2-row grouped header
             Row 1 (super): group labels, darker bg, thick bottom border
@@ -339,7 +351,7 @@ export default function DataTable<T>({
                         background: SUPER_BG,
                         borderBottom: gs.mergeVertically ? "2px solid var(--border)" : "1px solid var(--border)",
                         borderRight: isPin ? undefined : "1px solid var(--border-subtle)",
-                        color: isSorted ? "#f5a524" : "var(--text-muted)",
+                        color: isSorted ? "#f5a524" : "var(--text-primary)",
                         height: HEADER_H,
                         fontSize: HEADER_FONT,
                         fontWeight: 500,
@@ -531,6 +543,9 @@ export default function DataTable<T>({
                         padding,
                         textAlign: align,
                         borderBottom: "1px solid var(--border-subtle)",
+                        // webapp: tiap sel clip konten ke lebar kolom (fixed) —
+                        // teks panjang terpotong di tepi, tidak meluber ke kolom lain.
+                        overflow: "hidden",
                         ...(isPin ? tdStickyStyle(col.id, bg) : {}),
                       }}
                     >

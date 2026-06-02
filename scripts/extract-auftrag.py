@@ -14,6 +14,16 @@ import json
 import re
 import os
 
+# Paksa stdout/stderr ke UTF-8. Di Windows, stdout default cp1252; saat output
+# dipipe ke Node (yang membaca UTF-8), karakter Jerman (ß ü ä ö) jadi byte
+# tunggal cp1252 yang INVALID di UTF-8 → muncul � (mojibake). reconfigure ke
+# UTF-8 memastikan ß="Hainstraße" dst. utuh sampai ke DB/UI.
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
 try:
     import fitz
     HAS_FITZ = True
@@ -149,14 +159,17 @@ def _parse_format_labels(highlights):
 
     Selalu return minimal "PLA" supaya field format tidak pernah kosong.
     """
-    has_pla = False  # 3D / PLA
-    has_dwg = False  # 2D / DWG
+    # PERSIS webapp _parse_format_labels: hanya match label singkat "3D" (→PLA)
+    # dan "2D" (→2D DWG) dari highlight. JANGAN match "PLA"/"DWG" literal —
+    # webapp tidak, dan itu bisa bikin hasil format berbeda.
+    has_pla = False  # 3D di-highlight
+    has_dwg = False  # 2D di-highlight
     for hl in highlights:
         t = hl["text"].strip().upper().replace(":", "").strip()
-        if t in ("3D", "PLA"):
-            has_pla = True
-        elif t in ("2D", "DWG"):
+        if t == "2D":
             has_dwg = True
+        elif t == "3D":
+            has_pla = True
     out = []
     if has_pla:
         out.append("PLA")
@@ -350,8 +363,15 @@ def _fill_from_text(result, text):
         # → suffix sub-project _1 hilang → mismatch dengan parent.
         m = re.search(r"Projekt\s*ID\s*:?\s*(\d+(?:_\d+)+)", line, re.IGNORECASE)
         if m:
-            result["auftragNr"] = result.get("auftragNr") or m.group(1)
-            result["projektId"] = m.group(1)
+            # projektId selalu di-update ke nilai terbaru (last-wins) karena
+            # header utama PDF biasanya muncul lebih awal, tapi referensi ke
+            # project lain bisa muncul di mana saja. Kita ambil yang PERTAMA
+            # muncul saja (first-wins) supaya tidak ter-overwrite oleh referensi
+            # project lain di badan teks.
+            if not result.get("projektId"):
+                result["projektId"] = m.group(1)
+            if not result.get("auftragNr"):
+                result["auftragNr"] = m.group(1)
 
         # Projektort
         if "Projektort:" in line:
@@ -380,113 +400,62 @@ def _fill_from_text(result, text):
             if m and m.group(1) not in bl_names:
                 bl_names.append(m.group(1).strip())
 
-        # Projektleitung / Coordinator
-        if "Projektleitung:" in line:
-            m = re.search(r"Projektleitung:\s*(\S+)", line)
-            if m:
-                pl = m.group(1).strip()
-                # Abaikan placeholder "belum ditugaskan": XXX / NN / N.N. / - / ?
-                norm = pl.upper().replace(".", "")
-                if pl and norm not in ("", "-", "?", "NN", "TBD") and not re.fullmatch(r"X+", norm):
-                    result["projektleitung"] = pl
-
-        # Dates from text (will be overridden by highlight if found)
+        # Dates from text — ALIGN PERSIS webapp _try_parse_dates (anchored
+        # regex `label:\s*` + date_re + LAST-WINS direct assign).
+        #
+        # KENAPA ANCHORED: pattern `re.search(date_re, line)` un-anchored
+        # akan match tanggal MANAPUN di line, termasuk yang tidak relevan
+        # dengan label (mis. PDF dengan struktur table cell yang concatenates
+        # label dan multiple dates). Anchored `label:\s*date` memastikan
+        # tanggal yang di-capture berada PERSIS setelah label.
+        #
+        # KENAPA LAST-WINS: webapp pakai direct assign (overwrite tiap match).
+        # Kalau PDF punya multi-page dengan label sama, last-wins menang.
+        # setdefault first-wins bisa stuck di occurrence pertama yang salah.
         date_re = r"(\d{2}\.\d{2}\.\d{2,4})"
-        if "Daten to ASIA" in line or "Daten to Asia" in line:
-            m = re.search(date_re, line)
-            if m:
-                result.setdefault("datenToAsia", parse_german_date(m.group(1)))
-        if "Daten from ASIA" in line or "Daten from Asia" in line:
-            m = re.search(date_re, line)
-            if m:
-                result.setdefault("datenFromAsia", parse_german_date(m.group(1)))
-        if "Datenabgabe" in line:
-            m = re.search(date_re, line)
-            if m:
-                result.setdefault("datenabgabe", parse_german_date(m.group(1)))
 
-        # Aufnahme von - bis
-        m = re.search(r"Aufnahme\s*von\s*[–\-−]?\s*bis:?\s*([\d.]+)\s*[–\-−]\s*([\d.]+)", line, re.IGNORECASE)
+        # Substring pre-filter dihilangkan — regex IGNORECASE handle semua
+        # variasi case ("Daten to ASIA:" / "Daten to Asia:" / "daten to asia:")
+        m = re.search(r"Daten to ASIA:\s*" + date_re, line, re.IGNORECASE)
         if m:
-            result["aufnahmeVon"] = parse_german_date(m.group(1))
-            result["aufnahmeBis"] = parse_german_date(m.group(2))
+            result["datenToAsia"] = parse_german_date(m.group(1))
 
-        # Budget hours
-        for field, pat in [
-            ("budgetBL",  r"BL\s*:?\s*(\d+)"),
-            ("budgetPL",  r"PL\s*\+?\s*L?E?\s*:?\s*(\d+)"),
-            ("budgetDS",  r"DS\s*\+?\s*CAD\s*:?\s*(\d+)"),
-            ("budgetMMU", r"MMU\s*:?\s*(\d+)"),
-            ("budget3D",  r"3D\s*:?\s*(\d+)"),
-            ("budget2D",  r"2D\s*:?\s*(\d+)"),
-        ]:
-            if field not in result:
-                m = re.search(pat, line, re.IGNORECASE)
-                if m:
-                    result[field] = int(m.group(1))
+        m = re.search(r"Daten from ASIA:\s*" + date_re, line, re.IGNORECASE)
+        if m:
+            result["datenFromAsia"] = parse_german_date(m.group(1))
 
-        # Messverfahren / CAD
-        if "Messverfahren:" in line and "messverfahren" not in result:
-            m = re.search(r"Messverfahren:\s*(.+?)(?:\n|$)", line)
+        # to_customer = label specific "Datenabgabe to/an Kunde:" — anchored.
+        # SEBELUMNYA BUG: substring "Datenabgabe" broad match line
+        # "Datenabgabe an HMQ Asia: <date>" (= send) → datenabgabe ke send.
+        # FIX: anchored regex pastikan capture date PERSIS setelah label
+        # "to Kunde:" atau "an Kunde:", bukan dari line lain.
+        m = re.search(r"Datenabgabe (?:to|an) Kunde:\s*" + date_re, line, re.IGNORECASE)
+        if m:
+            result["datenabgabe"] = parse_german_date(m.group(1))
+
+        # Hours — PERSIS webapp _try_parse_hours: ambil HANYA dari "3D:".
+        # (highlight num akan meng-override di extract() kalau ada.)
+        if "3D:" in line:
+            m = re.search(r"3D:\s*(\d+)", line)
             if m:
-                result["messverfahren"] = m.group(1).strip()
+                result.setdefault("hoursTotal", int(m.group(1)))
 
-        if "CAD-System" in line and "cadSystem" not in result:
-            m = re.search(r"CAD-System\s*Kunde\s*:?\s*(.+?)(?:\n|$)", line)
-            if m:
-                result["cadSystem"] = m.group(1).strip()
-
-        # LOD
-        if "lod" not in result:
-            m = re.search(r"\bLOD\s*(\d+)\b", line, re.IGNORECASE)
-            if m:
-                result["lod"] = f"LOD {m.group(1)}"
-
-        # Video
-        if re.search(r"\bVideo\b", line, re.IGNORECASE):
-            result["video"] = True
-
-        # Hotlink / Hyperlink
-        m = re.search(r"https?://\S+", line)
-        if m and "hotlink" not in result:
-            result["hotlink"] = m.group(0)
-
-    # Compose full name: "Projektort, Projektname"
+    # Compose NAMA PROYEK PERSIS webapp pdf_parser.py (_fill_from_text):
+    #   name = "Projektort, Projektname"  (mis. "Pfaffhausen, Twärackerstrasse 1-5")
+    # webapp menggabung ort + name jadi satu field `name` (= kolom NAMA PROYEK).
+    # staff_plan tetap simpan `projektort` terpisah (untuk field "Ort / Lokasi"),
+    # tapi `projektname` (kolom NAMA PROYEK) di-isi nilai GABUNGAN supaya identik.
     if projektort != "-" and projektname != "-":
-        result["projektort"] = projektort
-        result["projektname"] = projektname
+        result["projektort"]  = projektort
+        result["projektname"] = f"{projektort}, {projektname}"
     elif projektort != "-":
-        result["projektort"] = projektort
+        result["projektort"]  = projektort
+        result["projektname"] = projektort
     elif projektname != "-":
         result["projektname"] = projektname
 
     if bl_names:
         result["bereichsleitung"] = ", ".join(sorted(set(bl_names)))
-
-    # Priority
-    if re.search(r"Priorit.t:.*hoch", text, re.IGNORECASE):
-        result["prioritaet"] = "hoch"
-    elif re.search(r"Priorit.t:.*gering", text, re.IGNORECASE):
-        result["prioritaet"] = "gering"
-    else:
-        result.setdefault("prioritaet", "normal")
-
-    # Projekttyp
-    result["projekttyp"] = "Grossprojekt" if "Grossprojekt" in text else "Standardprojekt"
-
-    # Schwierigkeitsgrad
-    if re.search(r"Schwierigkeitsgrad:.*hoch", text, re.IGNORECASE):
-        result["schwierigkeitsgrad"] = "hoch"
-    elif re.search(r"Schwierigkeitsgrad:.*leicht", text, re.IGNORECASE):
-        result["schwierigkeitsgrad"] = "leicht"
-    else:
-        result.setdefault("schwierigkeitsgrad", "mittel")
-
-    # AUFTRAG-NR fallback
-    if "auftragNr" not in result:
-        m = re.search(r"AUFTRAG-NR\.?\:?\s*\n?\s*([\d_]+(?:\.\d+)?)", text, re.IGNORECASE)
-        if m:
-            result["auftragNr"] = m.group(1).strip()
 
 
 # ── Main parser ────────────────────────────────────────────────────────────────
@@ -502,6 +471,19 @@ def extract(filepath):
         missing.append("PyMuPDF")
     if missing:
         result["_missing_libs"] = f"Missing optional libs: {', '.join(missing)}"
+
+    # ── Ekstrak auftragNr dari nama file LEBIH AWAL sebagai anchor ────────────
+    # Nama file (mis. "61_3296_Auftrag.pdf") adalah sumber paling reliable untuk
+    # auftragNr karena user yang memberi nama file. Ini dipakai sebagai:
+    #   1. Nilai awal auftragNr (sebelum parse teks)
+    #   2. Validator: kalau parser teks menemukan ID berbeda, tetap pakai nama file
+    # Pattern: angka_angka di awal nama file (mis. 61_3296, 61_3296_1)
+    _filename_nr = None
+    _base = os.path.basename(filepath)
+    _fm = re.match(r"^(\d+(?:_\d+)+)", _base)
+    if _fm:
+        _filename_nr = _fm.group(1)
+        result["auftragNr"] = _filename_nr
 
     # 1. Text extraction with pdfplumber
     if HAS_PDFPLUMBER:
@@ -528,15 +510,14 @@ def extract(filepath):
 
                 all_highlights = _extract_all_yellow_highlights(doc)
 
-                # Override dates and hours from highlights (more accurate)
+                # PERSIS webapp parse_pdf: tanggal dari highlight HANYA fallback
+                # (kalau teks tak menemukan); hours dari highlight SELALU override.
                 parsed = _parse_highlight_dates_and_hours(all_highlights)
-                if parsed["to_bali"]:     result["datenToAsia"]   = parsed["to_bali"]
-                if parsed["send"]:        result["datenFromAsia"] = parsed["send"]
-                if parsed["to_customer"]: result["datenabgabe"]   = parsed["to_customer"]
+                if not result.get("datenToAsia")   and parsed["to_bali"]:     result["datenToAsia"]   = parsed["to_bali"]
+                if not result.get("datenFromAsia") and parsed["send"]:        result["datenFromAsia"] = parsed["send"]
+                if not result.get("datenabgabe")   and parsed["to_customer"]: result["datenabgabe"]   = parsed["to_customer"]
                 if parsed["hours"]:
-                    h = int(parsed["hours"])
-                    result["budget3D"]   = result.get("budget3D") or h
-                    result["hoursTotal"] = result.get("hoursTotal") or h
+                    result["hoursTotal"] = int(parsed["hours"])
 
                 # Format Auftrag dari section HMQ ASIA (default).
                 asia_hl = _filter_highlights_in_section(doc, all_highlights, "HMQ ASIA")
@@ -576,12 +557,9 @@ def extract(filepath):
             result["_fitz_error"] = str(e)
 
     # 3. Derived fields
-    b3d = result.get("budget3D", 0)
-    b2d = result.get("budget2D", 0)
-    if not result.get("hoursTotal"):
-        result["hoursTotal"] = b3d + b2d
-
-    # Fallback auftragNr from filename
+    # auftragNr: nama file adalah sumber paling reliable (sudah di-set di atas).
+    # Kalau nama file tidak punya pola angka_angka, fallback ke hasil parse teks.
+    # Kalau keduanya kosong, gunakan timestamp sebagai last resort.
     if not result.get("auftragNr"):
         base = os.path.basename(filepath)
         m = re.search(r"(\d+_\d+)", base)
@@ -600,10 +578,12 @@ def extract(filepath):
     # Key pakai camelCase = key kolom tabel, supaya isLowConfidence() di modal
     # (yang baca confidence[col.key]) langsung cocok.
     _DEFAULTS = {"-", "--", "", "0", 0, None}
+    # PERSIS webapp _TRACKED (project_no, name, format_hmq_asia, bereichsleitung,
+    # to_bali, send, to_customer, hours, titelblatt, koordinator) — TANPA lod.
     _TRACKED = (
         "auftragNr", "projektname", "format", "bereichsleitung",
         "datenToAsia", "datenFromAsia", "datenabgabe", "hoursTotal",
-        "titelblat", "lod", "coordinator",
+        "titelblat", "coordinator",
     )
     confidence = {}
     for fname in _TRACKED:

@@ -173,7 +173,12 @@ export default function ExtractModal({
             if (!prev || (curHasKoord && !prevHasKoord)) byPid.set(a.projektId, info);
           }
         }
-        usedColorsRef.current = used;
+        // MERGE (bukan timpa): kalau ada file yang sudah dialokasikan warna
+        // SEBELUM fetch ini selesai (race saat batch besar / fetch lambat),
+        // warnanya tetap dipertahankan di set → tetap dihindari alokasi
+        // berikutnya → warna project TIDAK pernah kembar. Menimpa akan
+        // "melupakan" warna batch tadi sehingga bisa dipakai ulang.
+        for (const c of used) usedColorsRef.current.add(c);
         setExistingByNr(byNr);
         setExistingByProjektId(byPid);
       } catch { /* biarkan kosong */ }
@@ -281,6 +286,7 @@ export default function ExtractModal({
 
   const addFiles = useCallback((files: FileList | File[]) => {
     const pdfs = Array.from(files).filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+    if (!pdfs.length) return;
     const newEntries: Entry[] = pdfs.map((file) => ({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       file,
@@ -368,6 +374,10 @@ export default function ExtractModal({
     setEntries([]);
     setExpanded(new Set());
     autoHandledRef.current.clear();
+    // Reset state alokasi warna → sesi berikutnya mulai bersih dari DB
+    // (di-fetch ulang saat open). Cegah ref tumbuh tak terbatas antar sesi.
+    usedColorsRef.current.clear();
+    projectColorMapRef.current.clear();
     onClose();
   }
 
@@ -450,12 +460,14 @@ export default function ExtractModal({
     };
 
     let resp: BulkResp = { ok: false };
+    let httpOk = false;
     try {
       const r = await fetch("/api/auftraege/bulk", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items }),
       });
+      httpOk = r.ok;
       resp = (await r.json()) as BulkResp;
     } catch (err) {
       resp = { ok: false, error: (err as Error).message };
@@ -488,30 +500,32 @@ export default function ExtractModal({
 
     setSaving(false);
 
-    // Failed = item yang batal sama sekali (untuk backward compat onSaved):
-    // - Total request gagal (resp.ok false) → semua doneEntries dianggap failed.
-    // - Selain itu, item yang ter-skip dianggap "tidak tersimpan" (failed).
-    const failed = !resp.ok
-      ? doneEntries.length - created - updated
-      : skipped.length;
+    // ── Post-save: PERSIS webapp ExtractPDFModal ──────────────────────────────
+    // Gagal NYATA (HTTP error / ok:false, mis. DB error) → tampilkan error,
+    // JANGAN clear entries supaya user bisa coba simpan lagi tanpa upload ulang.
+    const failedRequest = !httpOk || resp.ok === false;
+    if (failedRequest) {
+      setSavedReport({ created, updated, deleted, warnings, skipped, error: resp.error ?? "Gagal menyimpan." });
+      return;
+    }
 
-    const summary: SaveSummary = { created, updated, deleted, failed, skipped, warnings };
+    // SUKSES (request ok) → SELALU bersihkan entries, walau ada warning/skip.
+    // Warning/skip itu hanya laporan informatif; data yang valid sudah tersimpan.
+    // Ini yang bikin warning TIDAK "sticky": entry duplikat tak tertinggal di
+    // modal, jadi save berikutnya tak mengulang warning yang sama.
+    setEntries([]);
+    setExpanded(new Set());
 
-    // Selalu publish summary ke parent (untuk refresh data + banner ringkas).
-    onSaved(summary);
+    const failed = skipped.length;
+    onSaved({ created, updated, deleted, failed, skipped, warnings });
 
-    // Sukses bersih (tidak ada warning / skip / error) → modal otomatis tutup
-    // dengan membersihkan entries. Kalau ada issue, biarkan modal terbuka +
-    // tampilkan laporan supaya user bisa membaca.
-    const clean = resp.ok && warnings.length === 0 && skipped.length === 0;
-    if (clean) {
-      setEntries([]);
-      setExpanded(new Set());
-      // Tutup modal otomatis setelah jeda singkat — biar user sempat lihat
-      // tombol "Menyimpan…" hilang. Banner ringkas muncul dari parent (onSaved).
+    if (warnings.length === 0 && skipped.length === 0) {
+      // Bersih total → tutup modal otomatis setelah jeda singkat.
       setTimeout(() => { handleClose(); }, 800);
     } else {
-      setSavedReport({ created, updated, deleted, warnings, skipped, error: resp.error });
+      // Ada warning/skip → biarkan modal terbuka menampilkan laporan
+      // (tapi entries SUDAH kosong, jadi tak bisa ke-save ulang & re-warning).
+      setSavedReport({ created, updated, deleted, warnings, skipped });
     }
   }
 
@@ -521,14 +535,19 @@ export default function ExtractModal({
     <>
       <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
       <div className="fixed left-1/2 top-[8vh] z-50 w-full max-w-3xl -translate-x-1/2 px-4" role="dialog" aria-label="Extract PDF">
-        <div className="rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[84vh]" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+        <div className="rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[84vh]" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
           {/* Header */}
           <div className="flex items-center justify-between px-5 py-3 border-b shrink-0" style={{ borderColor: "var(--border)" }}>
             <div>
               <h2 className="text-sm font-semibold">Extract PDF</h2>
-              <p className="text-[11px] opacity-60">Upload banyak PDF — pilih tipe (Auftrag / Project Info) per file</p>
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Upload banyak PDF — pilih tipe (Auftrag / Project Info) per file</p>
             </div>
-            <button onClick={handleClose} className="opacity-50 hover:opacity-100">✕</button>
+            <button onClick={handleClose}
+              className="text-sm transition-colors"
+              style={{ color: "var(--text-muted)" }}
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
+            >✕</button>
           </div>
 
           {/* Body */}
@@ -539,11 +558,11 @@ export default function ExtractModal({
               onDragLeave={() => setDragOver(false)}
               onDrop={(e: DragEvent) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); }}
               onClick={() => fileRef.current?.click()}
-              className={`cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors ${dragOver ? "border-[#f5a524] bg-[#f5a524]/5" : "border-[var(--border)] hover:bg-[var(--background)]"}`}
+              className={`cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors ${dragOver ? "border-[#f5a524] bg-[#f5a524]/5" : "border-[var(--border)]"}`}
             >
               <div className="text-3xl opacity-40" aria-hidden>📄</div>
               <div className="text-sm mt-1">Tarik & lepas PDF di sini, atau klik untuk pilih</div>
-              <div className="text-[11px] opacity-50">Bisa banyak file sekaligus</div>
+              <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>Bisa banyak file sekaligus</div>
               <input ref={fileRef} type="file" accept=".pdf" multiple className="hidden"
                 onChange={(e) => { if (e.target.files?.length) addFiles(e.target.files); if (fileRef.current) fileRef.current.value = ""; }} />
             </div>
@@ -559,12 +578,20 @@ export default function ExtractModal({
               const dup = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
               const isRealDuplicate = !!dup && dup.docType === e.docType;
               return (
-                <div key={e.id} className="rounded-lg border" style={{ borderColor: "var(--border)" }}>
+                <div key={e.id} className="rounded-lg border overflow-hidden"
+                  style={{ borderColor: isRealDuplicate && e.state === "done" ? "rgb(252 211 77 / 0.6)" : "var(--border)" }}
+                >
                   {/* Header card — klik di mana saja (saat done) untuk expand/
                       collapse, seperti webapp. Anak interaktif (swatch, select,
-                      ✕) pakai stopPropagation supaya tidak ikut toggle. */}
+                      ✕) pakai stopPropagation supaya tidak ikut toggle.
+                      Bg per-state (webapp): done→emerald, error→red, lain→card. */}
                   <div
-                    className={`flex items-center gap-2 px-3 py-2 ${e.state === "done" ? "cursor-pointer select-none" : ""}`}
+                    className={`flex items-center gap-2 px-3 py-2 ${
+                      e.state === "done" && isRealDuplicate ? "cursor-pointer select-none bg-amber-50 dark:bg-amber-900/20"
+                      : e.state === "done"  ? "cursor-pointer select-none bg-emerald-50 dark:bg-emerald-900/20"
+                      : e.state === "error" ? "bg-red-50 dark:bg-red-900/20"
+                      : "bg-[var(--card)]"
+                    }`}
                     onClick={() => { if (e.state === "done") toggleExpand(e.id); }}
                   >
                     {/* Color swatch (per-file) + popover picker — hanya saat done */}
@@ -585,7 +612,7 @@ export default function ExtractModal({
                         {e.colorInheritedFrom && (
                           <span
                             title={`Warna mengikuti project ${e.colorInheritedFrom} yang sudah ada`}
-                            className="text-[10px] px-1 py-0.5 rounded bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 whitespace-nowrap"
+                            className="text-[10px] px-1 py-0.5 rounded bg-blue-600 text-white border border-blue-700 whitespace-nowrap font-medium"
                           >↪ warna</span>
                         )}
                         {pickerOpenId === e.id && (
@@ -604,14 +631,14 @@ export default function ExtractModal({
                     {e.state === "done" && e.koordinatorInheritedFrom && (
                       <span
                         title={`Koordinator mengikuti ${e.koordinatorInheritedFrom.docType.toUpperCase()} dengan projektId ${e.koordinatorInheritedFrom.projektId} (status ${e.koordinatorInheritedFrom.status})`}
-                        className="text-[10px] px-1 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap shrink-0 cursor-help"
+                        className="text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white border border-emerald-700 whitespace-nowrap shrink-0 cursor-help font-medium"
                       >↪ koord</span>
                     )}
                     {/* Badge "⚠ AKAN DITIMPA" — duplikat real (auftragNr + docType sama) */}
                     {e.state === "done" && isRealDuplicate && (
                       <span
                         title={`Auftrag "${nr}" SUDAH ADA di status ${dup!.status} (${dup!.projektname}). Save akan MENIMPA data lama dengan hasil parsing baru; user edits (koord, ket, status) tetap utuh.`}
-                        className="text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 cursor-help bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40"
+                        className="text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 cursor-help bg-amber-500 text-white border-amber-600 font-semibold"
                       >⚠ AKAN DITIMPA</span>
                     )}
                     {e.state === "parsing" && <span className="text-[11px] text-blue-500">⚙ parsing…</span>}
@@ -627,15 +654,28 @@ export default function ExtractModal({
                           <option value="project_info">Project Info</option>
                         </select>
                         {/* Chevron indikator expand/collapse (toggle via klik header) */}
-                        <span className="text-[11px] opacity-40" aria-hidden>{isExpanded ? "▲" : "▼"}</span>
+                        <span className="text-[11px]" style={{ color: "var(--text-muted)" }} aria-hidden>{isExpanded ? "▲" : "▼"}</span>
                       </>
                     )}
-                    <button onClick={(ev) => { ev.stopPropagation(); removeEntry(e.id); }} className="opacity-40 hover:opacity-100 text-xs">✕</button>
+                    <button onClick={(ev) => { ev.stopPropagation(); removeEntry(e.id); }}
+                      className="text-xs transition-colors"
+                      style={{ color: "var(--text-muted)" }}
+                      onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; }}
+                      onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
+                    >✕</button>
                   </div>
 
-                  {/* Summary line (collapsed) */}
+                  {/* Summary line (collapsed) — bg menyambung header supaya area
+                      atas card 1 warna. Duplikat → amber, normal → emerald. */}
                   {e.state === "done" && !isExpanded && (
-                    <div className="px-3 pb-2 text-[11px] opacity-70 flex flex-wrap gap-x-3 gap-y-0.5">
+                    <div
+                      className={`px-3 pb-2 text-[11px] flex flex-wrap gap-x-3 gap-y-0.5 ${
+                        isRealDuplicate
+                          ? "bg-amber-50 dark:bg-amber-900/20"
+                          : "bg-emerald-50 dark:bg-emerald-900/20"
+                      }`}
+                      style={{ color: isRealDuplicate ? "var(--text-primary)" : "var(--text-secondary)" }}
+                    >
                       <span className="font-mono font-semibold">{String(d.auftragNr || d.projektId || "—")}</span>
                       <span>{String(d.projektname || "— tanpa nama —")}</span>
                       {!!d.format && <span>· {String(d.format)}</span>}
@@ -648,11 +688,11 @@ export default function ExtractModal({
                       jelaskan save akan menimpa, user edits tetap utuh, klik header
                       untuk edit / ✕ untuk skip. */}
                   {e.state === "done" && !isExpanded && isRealDuplicate && dup && (
-                    <div className="px-3 py-2.5 text-[11px] border-t bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200">
-                      <div className="font-medium mb-1">
+                    <div className="px-3 py-2.5 text-[11px] border-t bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30 text-amber-950 dark:text-amber-200">
+                      <div className="font-semibold mb-1 text-amber-800 dark:text-amber-300">
                         ⚠ Auftrag {String(d.auftragNr)} sudah ada ({dup.status}) — akan ditimpa
                       </div>
-                      <div className="opacity-80 leading-relaxed">
+                      <div className="leading-relaxed text-amber-900 dark:text-amber-200/90">
                         Save akan <strong>menimpa</strong> data lama dengan hasil parsing terbaru
                         (field dari PDF: nama, tanggal, format, jam, LOD, dst.).
                         User edits seperti <strong>koordinator, keterangan, warna, specialist</strong> dan
@@ -673,7 +713,7 @@ export default function ExtractModal({
                         const colSpan = isKoord ? "col-span-2" : ""; // Koord field lebih lebar
                         return (
                           <div key={f.key} className={`flex flex-col gap-0.5 min-w-0 ${colSpan}`}>
-                            <label className="text-[10px] uppercase tracking-wide opacity-50 flex items-center gap-1">
+                            <label className="text-[10px] uppercase tracking-wide flex items-center gap-1" style={{ color: "var(--text-muted)" }}>
                               {f.label}
                               {lowConf && (
                                 <span
@@ -741,7 +781,7 @@ export default function ExtractModal({
                     {/* Banner ringkas low-confidence (port webapp): muncul kalau
                         ada field dengan confidence rendah dari parser. */}
                     {Object.values((e.data?.confidence ?? {}) as Record<string, string>).some((v) => v === "low") && (
-                      <p className="px-3 pb-3 text-[11px] text-amber-700 dark:text-amber-400/80">
+                      <p className="px-3 pb-3 text-[11px] text-amber-700 dark:text-amber-300">
                         ⚠ Field dengan titik kuning memiliki confidence rendah — periksa sebelum menyimpan.
                       </p>
                     )}
@@ -758,34 +798,34 @@ export default function ExtractModal({
           {savedReport && (
             <div className="px-5 py-3 border-t shrink-0 space-y-2" style={{ borderColor: "var(--border)" }}>
               {(savedReport.created > 0 || savedReport.updated > 0 || savedReport.deleted > 0) && (
-                <div className="rounded-md bg-emerald-900/20 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-300">
+                <div className="rounded-md border px-3 py-2 text-xs bg-emerald-100 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300">
                   ✓ Tersimpan: {savedReport.created} baru
                   {savedReport.updated > 0 && ` · ${savedReport.updated} ditimpa`}
                   {savedReport.deleted > 0 && ` · ${savedReport.deleted} Auftrag digantikan`}
                 </div>
               )}
               {savedReport.error && (
-                <div className="rounded-md bg-red-900/30 border border-red-500/40 px-3 py-2 text-xs text-red-300">
+                <div className="rounded-md border px-3 py-2 text-xs bg-red-100 dark:bg-red-950/30 border-red-300 dark:border-red-500/30 text-red-800 dark:text-red-300">
                   ✕ Gagal menyimpan: {savedReport.error}
                 </div>
               )}
               {savedReport.warnings.length > 0 && (
-                <div className="rounded-md bg-amber-900/20 border border-amber-500/40 px-3 py-2 text-[11px] text-amber-200/90">
-                  <div className="font-medium mb-1">⚠ Perhatikan ({savedReport.warnings.length})</div>
+                <div className="rounded-md border px-3 py-2 text-[11px] bg-amber-100 dark:bg-amber-950/30 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200">
+                  <div className="font-semibold mb-1">⚠ Perhatikan ({savedReport.warnings.length})</div>
                   <ul className="list-disc pl-4 space-y-0.5">
                     {savedReport.warnings.map((w, i) => <li key={i}>{w}</li>)}
                   </ul>
                 </div>
               )}
               {savedReport.skipped.length > 0 && (
-                <div className="rounded-md bg-red-900/20 border border-red-500/40 px-3 py-2 text-[11px] text-red-200/90">
-                  <div className="font-medium mb-1">✕ {savedReport.skipped.length} file TIDAK disimpan</div>
+                <div className="rounded-md border px-3 py-2 text-[11px] bg-red-100 dark:bg-red-950/30 border-red-300 dark:border-red-500/30 text-red-800 dark:text-red-300">
+                  <div className="font-semibold mb-1">✕ {savedReport.skipped.length} file TIDAK disimpan</div>
                   <ul className="space-y-1">
                     {savedReport.skipped.map((s, i) => (
                       <li key={i}>
                         <span className="font-mono">{s.filename}</span>
-                        {s.auftragNr && s.auftragNr !== "-" && <span className="opacity-70"> · {s.auftragNr}</span>}
-                        <span className="block opacity-70">{s.reason}</span>
+                        {s.auftragNr && s.auftragNr !== "-" && <span style={{ color: "var(--text-secondary)" }}> · {s.auftragNr}</span>}
+                        <span className="block" style={{ color: "var(--text-secondary)" }}>{s.reason}</span>
                       </li>
                     ))}
                   </ul>
@@ -796,13 +836,14 @@ export default function ExtractModal({
 
           {/* Footer */}
           <div className="flex items-center justify-between px-5 py-3 border-t shrink-0" style={{ borderColor: "var(--border)" }}>
-            <span className="text-[11px] opacity-50">
+            <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
               {doneEntries.length > 0 ? `${doneEntries.length} siap disimpan` : "Belum ada file"}
               {parsingCount > 0 && ` · ${parsingCount} parsing…`}
             </span>
             <div className="flex gap-2">
               <button onClick={handleClose} disabled={saving}
-                className="px-3 py-1.5 rounded-md text-sm hover:bg-[var(--background)] disabled:opacity-50">Tutup</button>
+                className="px-3 py-1.5 rounded-md text-sm hover:bg-[var(--nav-hover-bg)] disabled:opacity-50"
+                style={{ color: "var(--text-secondary)" }}>Tutup</button>
               <button onClick={saveAll} disabled={saving || doneEntries.length === 0 || parsingCount > 0}
                 className="px-4 py-1.5 rounded-md bg-[#f5a524] text-black text-sm font-medium disabled:opacity-40">
                 {saving ? "Menyimpan…" : `Simpan ${doneEntries.length || ""}`}
@@ -820,6 +861,19 @@ export default function ExtractModal({
 // Per-kartu file color picker. Palette grid (30 warna kurasi) + native picker
 // + hex input + tombol "Acak unik". Warna yang sudah dipakai oleh entry/DB lain
 // di-disable supaya tidak bentrok. Diadopsi 1:1 dari webapp ExtractPDFModal.
+
+/** Cek apakah warna hex tergolong terang (luminance > 0.55) — untuk memilih
+ *  warna teks checkmark yang kontras di atas swatch. */
+function isLightColor(hex: string): boolean {
+  const h = hex.replace("#", "");
+  if (h.length !== 6) return false;
+  const r = parseInt(h.slice(0, 2), 16) / 255;
+  const g = parseInt(h.slice(2, 4), 16) / 255;
+  const b = parseInt(h.slice(4, 6), 16) / 255;
+  // Relative luminance (sRGB)
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.55;
+}
 
 function ColorPickerPopover({
   current,
@@ -867,7 +921,7 @@ function ColorPickerPopover({
       style={{ border: "1px solid var(--border)", background: "var(--bg-elevated)" }}
     >
       <div className="flex items-center justify-between">
-        <span className="text-xs opacity-70">Pilih warna baris</span>
+        <span className="text-xs" style={{ color: "var(--text-muted)" }}>Pilih warna baris</span>
         <button
           onClick={onRegenerate}
           title="Generate warna unik baru (otomatis menjauhi warna terpakai)"
@@ -893,18 +947,23 @@ function ColorPickerPopover({
                 onClick={() => { onPick(c); onClose(); }}
                 title={isUsed ? `${c} (sudah dipakai)` : c}
                 className={[
-                  "w-6 h-6 rounded-md border transition-transform",
+                  "w-6 h-6 rounded-md transition-transform relative",
                   isCurrent
-                    ? "border-white scale-110 ring-2 ring-white/40"
-                    : "border-black/30 hover:scale-110",
-                  isUsed ? "opacity-25 cursor-not-allowed hover:scale-100" : "cursor-pointer",
+                    ? "scale-110 ring-2 ring-offset-1 ring-[var(--border)] border-2 border-[var(--bg-elevated)]"
+                    : "border border-black/20 dark:border-black/40 hover:scale-110 hover:border-black/40",
+                  isUsed ? "opacity-30 cursor-not-allowed hover:scale-100" : "cursor-pointer",
                 ].join(" ")}
                 style={{ backgroundColor: c }}
-              />
+              >
+                {isCurrent && (
+                  <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold drop-shadow"
+                    style={{ color: isLightColor(c) ? "#000" : "#fff" }}>✓</span>
+                )}
+              </button>
             );
           })}
         </div>
-        <div className="mt-1.5 text-[10px] opacity-50 flex items-center justify-between">
+        <div className="mt-1.5 text-[10px] flex items-center justify-between" style={{ color: "var(--text-muted)" }}>
           <span>
             {paletteAvailable > 0
               ? "Abu-abu = sudah dipakai project lain."
@@ -916,7 +975,7 @@ function ColorPickerPopover({
 
       {/* Custom color picker — native input + hex */}
       <div className="pt-2 border-t border-[var(--border)] space-y-1.5">
-        <div className="text-[10px] uppercase tracking-widest opacity-50">Custom warna</div>
+        <div className="text-[10px] uppercase tracking-widest" style={{ color: "var(--text-muted)" }}>Custom warna</div>
         <div className="flex items-center gap-2">
           <input
             type="color"

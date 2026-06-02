@@ -5,6 +5,7 @@ import { promisify } from "util";
 import path from "path";
 import os from "os";
 import { prisma } from "@/lib/prisma";
+import { pickUniqueColor } from "@/lib/colors";
 import { requireWriter } from "@/lib/authz";
 
 const execFileAsync = promisify(execFile);
@@ -24,9 +25,15 @@ export async function POST(req: NextRequest) {
 
     // ── 1. Save to temp & extract ──────────────────────────────────────────
     const buffer = Buffer.from(await file.arrayBuffer());
+    // Preserve original filename prefix supaya Python parser bisa extract
+    // auftragNr dari pola "61_3296_..." di nama file (line 464-468 di
+    // scripts/extract-auftrag.py). Tanpa ini, parser fallback ke text-based
+    // extraction yang rentan cross-contamination antar PDF dengan template
+    // mirip — 2 PDF beda bisa misparse ke auftragNr yang sama.
     const tmpDir = path.join(os.tmpdir(), "staffplan");
     await mkdir(tmpDir, { recursive: true });
-    tmpPath = path.join(tmpDir, `pi_${Date.now()}.pdf`);
+    const origBase = path.basename(file.name, ".pdf").replace(/[^\w-]+/g, "_").slice(0, 80);
+    tmpPath = path.join(tmpDir, `${origBase}.${Date.now()}.pdf`);
     await writeFile(tmpPath, buffer);
 
     const scriptPath = path.join(process.cwd(), "scripts", "extract-auftrag.py");
@@ -38,6 +45,8 @@ export async function POST(req: NextRequest) {
     try {
       const result = await execFileAsync(PYTHON_CMD, [scriptPath, tmpPath], {
         timeout: 30000, maxBuffer: 10 * 1024 * 1024,
+        encoding: "utf8",
+        env: { ...process.env, PYTHONIOENCODING: "utf-8" }, // hindari mojibake ß/ü/ä/ö
       });
       stdout = result.stdout;
     } catch (execErr: unknown) {
@@ -99,14 +108,22 @@ export async function POST(req: NextRequest) {
         deactivated = r.count;
       }
     } else {
-      // No match — create a new PROJECT_INFO entry from extracted data
+      // No match — create a new PROJECT_INFO entry from extracted data.
+      // rowColor di-alokasikan via pickUniqueColor (port webapp pattern):
+      // projektId baru → warna paling jauh perseptual dari existing.
       const dateFields = ["aufnahmeVon", "aufnahmeBis", "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai"];
+      const usedRows = await prisma.auftrag.findMany({
+        where: { rowColor: { not: null } },
+        select: { rowColor: true },
+      });
+      const used = usedRows.map((r) => r.rowColor!).filter(Boolean);
       const createData: Record<string, unknown> = {
         auftragNr,
         projektId,
         projektname: cleaned.projektname || "",
         projektort:  cleaned.projektort  || "",
         status: "PROJECT_INFO",
+        rowColor: pickUniqueColor(used),
       };
       for (const f of dateFields) {
         if (cleaned[f]) {

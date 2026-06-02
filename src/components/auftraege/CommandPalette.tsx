@@ -245,7 +245,7 @@ export default function CommandPalette({
                           onMouseEnter={() => setActiveIdx(idx)}
                           onClick={() => handleSelect(idx)}
                           className={`w-full text-left flex items-center gap-3 px-4 py-2 text-sm transition-colors ${
-                            active ? "bg-[#f5a524]/20" : "hover:bg-[var(--background)]"
+                            active ? "bg-[#f5a524]/20" : "hover:bg-[var(--nav-hover-bg)]"
                           }`}
                         >
                           <span className="w-5 text-center opacity-70" aria-hidden>{a.icon}</span>
@@ -274,7 +274,7 @@ export default function CommandPalette({
                           onMouseEnter={() => setActiveIdx(idx)}
                           onClick={() => handleSelect(idx)}
                           className={`w-full text-left flex items-center gap-3 px-4 py-2 text-sm transition-colors ${
-                            active ? "bg-[#f5a524]/20" : "hover:bg-[var(--background)]"
+                            active ? "bg-[#f5a524]/20" : "hover:bg-[var(--nav-hover-bg)]"
                           }`}
                         >
                           {/* Row color dot — visual identity per auftrag */}
