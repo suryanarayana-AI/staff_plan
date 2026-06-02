@@ -125,6 +125,12 @@ function piLateDays(a: Auftrag): number {
   if (!a.piUploadedAt || !a.datenToAsia) return 0;
   return Math.ceil((new Date(a.piUploadedAt).getTime() - new Date(a.datenToAsia).getTime()) / 86400000);
 }
+function projectInfoDelayDays(a: Auftrag): number {
+  if (!a.datenToAsia || a.status !== "AUFTRAG") return 0;
+  const today = new Date(); today.setHours(0,0,0,0);
+  const deadline = new Date(a.datenToAsia); deadline.setHours(0,0,0,0);
+  return Math.max(0, Math.floor((today.getTime() - deadline.getTime()) / 86400000));
+}
 // Gabungan semua kondisi "telat" — dipakai filter "Hanya Late".
 function isLateAny(a: Auftrag): boolean {
   return isOvertime(a) || isOverdate(a) || isMissedDeadline(a) || isDeadlineTomorrow(a) || isPiLate(a);
@@ -143,6 +149,7 @@ export default function AuftraegePage() {
   useEffect(() => { if (!error) return; const t = setTimeout(() => setError(""), 4000); return () => clearTimeout(t); }, [error]);
   useEffect(() => { if (!infoMessage) return; const t = setTimeout(() => setInfoMessage(""), 4000); return () => clearTimeout(t); }, [infoMessage]);
   const [deleteTarget,       setDeleteTarget]       = useState<string | null>(null);
+  const [lateInfoTarget,     setLateInfoTarget]     = useState<Auftrag | null>(null);
   const [selectedId,         setSelectedId]         = useState<string | null>(null);
   const [activeTab,          setActiveTab]          = useState<TabKey>("AUFTRAG");
   // Search inline dihapus — gunakan Ctrl+K Command Palette saja (single
@@ -346,7 +353,17 @@ export default function AuftraegePage() {
       if (key === "datenToAsia") {
         return { ...common, align: "center", cell: (a) => {
           if (!a.datenToAsia) return <span style={{ color: "var(--text-disabled)" }}>–</span>;
-          if (isMissedDeadline(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-red-500" /><span className="font-mono text-xs font-semibold text-red-600">{fmtDate(a.datenToAsia)}</span></span>;
+          if (isMissedDeadline(a)) return (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-red-500/10 focus:outline-none focus:ring-2 focus:ring-red-500/30"
+              title={`Project info belum tersedia ${projectInfoDelayDays(a)} hari`}
+              onClick={(e) => { e.stopPropagation(); setLateInfoTarget(a); }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+              <span className="font-mono text-xs font-semibold text-red-600">{fmtDate(a.datenToAsia)}</span>
+            </button>
+          );
           if (isDeadlineTomorrow(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" /><span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span></span>;
           if (isPiLate(a)) return <span className="inline-flex items-center gap-1"><span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span><span className="rounded bg-amber-500/20 px-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">+{piLateDays(a)}d</span></span>;
           return <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{fmtDate(a.datenToAsia)}</span>;
@@ -1093,6 +1110,81 @@ export default function AuftraegePage() {
             window.history.replaceState(null, "", url.pathname + url.search);
           }}
         />
+      )}
+
+      {lateInfoTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" onClick={() => setLateInfoTarget(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="late-info-title"
+            className="w-full max-w-md rounded-xl p-5 shadow-2xl"
+            style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-red-500/15 text-red-600">
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0 3.75h.007v.008H12v-.008zM10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+                  </svg>
+                </span>
+                <div>
+                  <h3 id="late-info-title" className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                    Project Info Terlambat
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                    Project info belum tersedia {projectInfoDelayDays(lateInfoTarget)} hari sejak tanggal To Bali.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLateInfoTarget(null)}
+                className="rounded-md p-1 transition-colors hover:bg-white/10"
+                style={{ color: "var(--text-muted)" }}
+                aria-label="Tutup"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2 rounded-lg p-3" style={{ background: "var(--bg-subtle)", border: "1px solid var(--border-subtle)" }}>
+              <div className="flex justify-between gap-4 text-xs">
+                <span style={{ color: "var(--text-muted)" }}>No Project</span>
+                <span className="font-mono font-semibold text-right" style={{ color: "var(--text-primary)" }}>{lateInfoTarget.auftragNr}</span>
+              </div>
+              <div className="flex justify-between gap-4 text-xs">
+                <span style={{ color: "var(--text-muted)" }}>Nama Project</span>
+                <span className="text-right font-medium" style={{ color: "var(--text-primary)" }}>{lateInfoTarget.projektname || "-"}</span>
+              </div>
+              <div className="flex justify-between gap-4 text-xs">
+                <span style={{ color: "var(--text-muted)" }}>Koordinator</span>
+                <span className="text-right" style={{ color: "var(--text-primary)" }}>{koordOf(lateInfoTarget) || "-"}</span>
+              </div>
+              <div className="flex justify-between gap-4 text-xs">
+                <span style={{ color: "var(--text-muted)" }}>To Bali</span>
+                <span className="font-mono font-semibold text-red-600">{fmtDate(lateInfoTarget.datenToAsia)}</span>
+              </div>
+              <div className="flex justify-between gap-4 text-xs">
+                <span style={{ color: "var(--text-muted)" }}>Status</span>
+                <span className="font-semibold text-red-600">Belum ada Project Info</span>
+              </div>
+            </div>
+
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setLateInfoTarget(null)}
+                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ExtractModal
