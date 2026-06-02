@@ -24,11 +24,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Please upload a PDF file" }, { status: 400 });
     }
 
-    // Save to temp file
+    // Save to temp file — preserve original filename PREFIX supaya Python
+    // parser bisa extract auftragNr dari pola "61_3296_..." di nama file.
+    //
+    // Pattern: sanitize original filename (replace special chars), prepend ke
+    // unique suffix. Hasil: "61_3346_Auftrag_ING_.1234567890.pdf"
+    // Tanpa ini, temp file generik "auftrag_<ts>.pdf" bikin parser fallback ke
+    // text-based extraction → 2 PDF bisa mismatch auftragNr (cross-contamination
+    // kalau isi PDF punya referensi project lain).
     const buffer = Buffer.from(await file.arrayBuffer());
     const tmpDir = path.join(os.tmpdir(), "staffplan");
     await mkdir(tmpDir, { recursive: true });
-    tmpPath = path.join(tmpDir, `auftrag_${Date.now()}.pdf`);
+    // Sanitize: keep alnum + underscore, replace lainnya jadi underscore,
+    // strip .pdf extension (akan ditambah lagi). Anti path-traversal sekaligus.
+    const origBase = path.basename(file.name, ".pdf").replace(/[^\w-]+/g, "_").slice(0, 80);
+    tmpPath = path.join(tmpDir, `${origBase}.${Date.now()}.pdf`);
     await writeFile(tmpPath, buffer);
 
     // Verify Python script exists
@@ -48,6 +58,10 @@ export async function POST(req: NextRequest) {
       const result = await execFileAsync(PYTHON_CMD, [scriptPath, tmpPath], {
         timeout: 30000,
         maxBuffer: 10 * 1024 * 1024, // 10 MB — large PDFs can produce verbose output
+        encoding: "utf8",            // decode stdout sebagai UTF-8
+        // Paksa Python menulis stdout UTF-8 (Windows default cp1252 → mojibake
+        // ß/ü/ä/ö jadi �). Wajib supaya nama Jerman utuh sampai DB/UI.
+        env: { ...process.env, PYTHONIOENCODING: "utf-8" },
       });
       stdout = result.stdout;
       stderr = result.stderr;

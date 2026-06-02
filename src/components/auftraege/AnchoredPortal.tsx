@@ -126,8 +126,11 @@ export default function AnchoredPortal({
         ...(pos.left !== undefined ? { left: pos.left } : {}),
         ...(pos.right !== undefined ? { right: pos.right } : {}),
         ...(pos.maxHeight !== undefined ? { maxHeight: pos.maxHeight } : {}),
+        background: "transparent",
       }}
-      className="z-50"
+      // `auftraege-app` → portal ke document.body tetap mewarisi palet webapp
+      // (token scope). bg transparan supaya wrapper tak menimpa popover.
+      className="auftraege-app z-50"
       onClick={(e) => e.stopPropagation()}
     >
       {children}

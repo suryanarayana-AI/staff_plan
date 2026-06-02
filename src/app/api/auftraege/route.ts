@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { pickUniqueColor } from "@/lib/colors";
 import { requireWriter, getCurrentUser } from "@/lib/authz";
 import { publish } from "@/lib/eventBus";
+
+// Route ini mencerminkan state DB yang sering berubah (extract/hapus/pindah).
+// Paksa dinamis supaya GET TIDAK pernah di-cache (Full Route/Data Cache) —
+// mencegah daftar Auftrag basi setelah delete → salah deteksi duplikat.
+export const dynamic = "force-dynamic";
 
 // Cleanup sekali per proses: fitur arsip (AUFTRAG_INACTIVE) sudah dihapus —
 // disamakan dengan webapp. Baris lama yang masih ber-status AUFTRAG_INACTIVE
@@ -166,6 +172,20 @@ export async function POST(req: NextRequest) {
           if (coord?.coordinator) data.coordinator = coord.coordinator;
         }
       }
+    }
+
+    // ── Auto-allocate rowColor UNIK kalau masih null (port webapp pattern) ──
+    // Setelah sibling inheritance: kalau tidak ada match (projektId baru atau
+    // belum ada warna ter-assign), alokasikan warna baru via farthest-point
+    // sampling perseptual — supaya project numbers berbeda tidak bertabrakan
+    // warnanya. Lihat lib/auftraege-colors.ts.
+    if (!data.rowColor) {
+      const usedRows = await prisma.auftrag.findMany({
+        where: { rowColor: { not: null } },
+        select: { rowColor: true },
+      });
+      const used = usedRows.map((r) => r.rowColor!).filter(Boolean);
+      data.rowColor = pickUniqueColor(used);
     }
 
     const auftrag = await prisma.auftrag.create({

@@ -25,7 +25,7 @@ export default function UndoRedoButtons() {
         onClick={() => start(() => performUndo().then(() => {}))}
         disabled={!undoEnabled}
         title={undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : "Tidak ada aksi untuk di-undo"}
-        className="px-2 py-1 rounded text-xs border disabled:opacity-30 disabled:cursor-not-allowed transition-colors hover:bg-[var(--background)]"
+        className="px-2 py-1 rounded text-xs border disabled:opacity-30 disabled:cursor-not-allowed transition-colors hover:bg-[var(--nav-hover-bg)]"
         style={{ borderColor: "var(--border)" }}
       >
         ↶ Undo
@@ -34,7 +34,7 @@ export default function UndoRedoButtons() {
         onClick={() => start(() => performRedo().then(() => {}))}
         disabled={!redoEnabled}
         title={redoLabel ? `Redo: ${redoLabel} (Ctrl+Shift+Z)` : "Tidak ada aksi untuk di-redo"}
-        className="px-2 py-1 rounded text-xs border disabled:opacity-30 disabled:cursor-not-allowed transition-colors hover:bg-[var(--background)]"
+        className="px-2 py-1 rounded text-xs border disabled:opacity-30 disabled:cursor-not-allowed transition-colors hover:bg-[var(--nav-hover-bg)]"
         style={{ borderColor: "var(--border)" }}
       >
         ↷ Redo

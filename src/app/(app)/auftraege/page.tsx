@@ -22,6 +22,7 @@ import { columnsForStatus, STICKY_KEYS, type Col } from "@/lib/auftragColumns";
 import { copyRowsForExcel, type CopyRow } from "@/lib/clipboardCopy";
 import DataTable, { type DTColumn, type Density } from "@/components/DataTable";
 import ExtractModal from "@/components/auftraege/ExtractModal";
+import TruncTip from "@/components/auftraege/TruncTip";
 import {
   pushAction,
   performUndo,
@@ -137,6 +138,10 @@ export default function AuftraegePage() {
   const [loading,            setLoading]            = useState(true);
   const [error,              setError]              = useState("");
   const [infoMessage,        setInfoMessage]        = useState("");
+
+  // Auto-dismiss toast setelah 4 detik
+  useEffect(() => { if (!error) return; const t = setTimeout(() => setError(""), 4000); return () => clearTimeout(t); }, [error]);
+  useEffect(() => { if (!infoMessage) return; const t = setTimeout(() => setInfoMessage(""), 4000); return () => clearTimeout(t); }, [infoMessage]);
   const [deleteTarget,       setDeleteTarget]       = useState<string | null>(null);
   const [selectedId,         setSelectedId]         = useState<string | null>(null);
   const [activeTab,          setActiveTab]          = useState<TabKey>("AUFTRAG");
@@ -330,16 +335,12 @@ export default function AuftraegePage() {
       }
       if (key === "projektname") {
         return { ...common, cell: (a) => (
-          <span className="text-xs font-medium truncate block" style={{ color: "var(--text-primary)", maxWidth: (col.width ?? 100) - 16 }} title={a.projektname}>
-            {a.projektname || <span style={{ color: "var(--text-disabled)", fontWeight: "normal" }}>–</span>}
-          </span>
+          <TruncTip label={a.projektname} className="text-xs font-medium" style={{ color: "var(--text-primary)", maxWidth: (col.width ?? 100) - 24 }} />
         ) };
       }
       if (key === "coordinator") {
         return { ...common, cell: (a) => (
-          <span className="text-xs truncate block" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 16 }} title={koordOf(a)}>
-            {koordOf(a) || <span style={{ color: "var(--text-disabled)" }}>–</span>}
-          </span>
+          <TruncTip label={koordOf(a)} className="text-xs" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 24 }} />
         ) };
       }
       if (key === "datenToAsia") {
@@ -369,9 +370,9 @@ export default function AuftraegePage() {
       }
       if (key === "highlightInfo") {
         return { ...common, cell: (a) => a.highlightInfo ? (
-          <span className="inline-flex items-center gap-1 truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300" style={{ maxWidth: (col.width ?? 100) - 16 }} title={a.highlightInfo}>
+          <span className="inline-flex items-center gap-1 overflow-hidden rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300" style={{ maxWidth: (col.width ?? 100) - 24 }}>
             <svg className="h-2.5 w-2.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0-10.36L2.697 16.126c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0z" /></svg>
-            <span className="truncate">{a.highlightInfo}</span>
+            <TruncTip label={a.highlightInfo} className="min-w-0 flex-1 text-[11px]" />
           </span>
         ) : <span style={{ color: "var(--text-disabled)" }} className="text-xs">–</span> };
       }
@@ -391,7 +392,7 @@ export default function AuftraegePage() {
         if (col.type === "date") { const v = raw as string | null; return v ? <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{fmtDate(v)}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>; }
         if (col.type === "number") return (raw !== null && raw !== undefined && Number(raw) !== 0) ? <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{String(raw)}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
         const s = raw === null || raw === undefined ? "" : String(raw);
-        return s ? <span className="text-xs truncate block" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 16 }} title={s}>{s}</span> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
+        return s ? <TruncTip label={s} className="text-xs" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 24 }} /> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
       } };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -403,7 +404,8 @@ export default function AuftraegePage() {
     if (a.id === focusedId) return tintBg("#f5a524", "calc(var(--row-tint-mix) + 20%)");
     if (a.id === selectedId) return tintBg("#f5a524");
     if (a.rowColor) return tintBg(a.rowColor);
-    return idx % 2 === 0 ? "var(--bg-elevated)" : "var(--bg-subtle)";
+    // webapp: baris non-warna = card polos (tanpa zebra).
+    return "var(--bg-elevated)";
   }, [focusedId, selectedId]);
   const rowClassNameFn = useCallback((a: Auftrag): string => {
     const ring = a.id === focusedId ? "ring-2 ring-inset ring-[#f5a524]"
@@ -459,10 +461,19 @@ export default function AuftraegePage() {
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
     try {
-      await fetch(`/api/auftraege/${deleteTarget}`, { method: "DELETE" });
+      const r = await fetch(`/api/auftraege/${deleteTarget}`, { method: "DELETE" });
+      // WAJIB cek r.ok: kalau server gagal (auth/FK/transient) tapi kita tetap
+      // hapus dari state lokal → "ghost delete" (hilang di UI, masih di DB) →
+      // extract berikutnya salah deteksi duplikat. Hanya update state kalau sukses.
+      if (!r.ok) {
+        const msg = await r.json().catch(() => ({}));
+        setError(msg.error || `Gagal menghapus (HTTP ${r.status}).`);
+        setDeleteTarget(null);
+        return;
+      }
       setAuftraege((prev) => prev.filter((a) => a.id !== deleteTarget));
       if (selectedId === deleteTarget) setSelectedId(null);
-    } catch { setError("Failed to delete."); }
+    } catch { setError("Gagal menghapus — koneksi/server error."); }
     setDeleteTarget(null);
   }, [deleteTarget, selectedId]);
 
@@ -529,12 +540,18 @@ export default function AuftraegePage() {
     setBulkMoving(true); setError("");
     const ids = Array.from(selectedIds);
     try {
+      // Hanya hapus dari state lokal id yang BENAR-BENAR sukses di server
+      // (cek r.ok) — hindari ghost delete yang bikin salah deteksi duplikat.
+      const deleted: string[] = [];
+      const failed: string[] = [];
       for (const id of ids) {
-        await fetch(`/api/auftraege/${id}`, { method: "DELETE" });
+        const r = await fetch(`/api/auftraege/${id}`, { method: "DELETE" });
+        if (r.ok) deleted.push(id); else failed.push(id);
       }
-      setAuftraege((list) => list.filter((a) => !ids.includes(a.id)));
+      setAuftraege((list) => list.filter((a) => !deleted.includes(a.id)));
       setSelectedIds(new Set());
-      setInfoMessage(`${ids.length} order dihapus.`);
+      if (failed.length) setError(`${failed.length} dari ${ids.length} gagal dihapus di server (masih ada di DB).`);
+      else setInfoMessage(`${ids.length} order dihapus.`);
     } catch (err) { setError((err as Error).message); }
     finally { setBulkMoving(false); }
   }, [selectedIds]);
@@ -740,14 +757,15 @@ export default function AuftraegePage() {
     <div className="auftraege-app flex h-full flex-col">
 
       {/* ── Sticky Topbar (gaya webapp AppShell) ──
-          Sheet pill tabs + search + view toggle + actions.
-          Active tab pakai accent orange #f5a524 (HMQ brand). */}
+          Sheet tabs + search + view toggle + actions.
+          Bg pakai --bg-sidebar (= card) supaya tidak hitam pekat di dark mode,
+          konsisten dengan tab-bar halaman SPECIALIST LIST. */}
       <header
         className="sticky top-0 z-20 flex items-center gap-3 border-b px-4 py-2"
-        style={{ background: "var(--background)", borderColor: "var(--border)" }}
+        style={{ background: "var(--bg-sidebar)", borderColor: "var(--border)" }}
       >
-        {/* Sheet pill tabs — compact, selalu terlihat. View Kanban juga
-            pakai pill yang sama supaya konsisten. */}
+        {/* Sheet tabs — desain disamakan dengan tab group halaman SPECIALIST
+            LIST (rounded-t-lg + indikator border-bawah, nav-active-bg/text). */}
         <nav className="flex items-center gap-1 overflow-x-auto">
           {TABS.map(({ key, label }) => {
             const count = counts[key] || 0;
@@ -760,16 +778,16 @@ export default function AuftraegePage() {
               <button
                 key={key}
                 onClick={() => { setActiveTab(key as TabKey); setSelectedId(null); }}
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded px-3 py-1 text-xs font-medium transition-colors ${
-                  isActive
-                    ? "bg-[#f5a524] text-black"
-                    : "opacity-60 hover:opacity-100 hover:bg-[var(--card)]"
-                }`}
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-t-lg px-3 py-2 text-xs font-medium transition-colors"
+                style={isActive
+                  ? { background: "var(--nav-active-bg)", color: "var(--nav-active-text)", borderBottom: "2px solid var(--nav-active-text)" }
+                  : { color: "var(--text-muted)" }
+                }
+                onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+                onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
               >
                 {label}
-                <span className={`rounded px-1.5 py-px text-[10px] tabular-nums ${
-                  isActive ? "bg-black/15 text-black" : "bg-[var(--card)] text-current opacity-70"
-                }`}>{count}</span>
+                <span className="ml-1 text-[10px] tabular-nums" style={{ color: "var(--text-muted)" }}>{count}</span>
                 {lateCount > 0 && (
                   <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white">{lateCount}</span>
                 )}
@@ -821,15 +839,15 @@ export default function AuftraegePage() {
 
       {/* ── Banners ── */}
       {error && (
-        <div className="mb-3 flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
-          {error}
-          <button onClick={() => setError("")} className="ml-4 text-xs text-red-400 hover:text-red-600 underline">Dismiss</button>
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-lg border border-red-500/30 bg-red-50 dark:bg-red-950/80 px-4 py-2.5 text-sm text-red-700 dark:text-red-300 shadow-lg max-w-sm animate-slide-in-right">
+          <span className="flex-1">{error}</span>
+          <button onClick={() => setError("")} className="shrink-0 text-xs text-red-400 hover:text-red-600" aria-label="Tutup">✕</button>
         </div>
       )}
       {infoMessage && (
-        <div className="mb-3 flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-700 dark:text-emerald-300">
-          {infoMessage}
-          <button onClick={() => setInfoMessage("")} className="ml-4 text-xs text-emerald-400 hover:text-emerald-600 underline">Dismiss</button>
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/80 px-4 py-2.5 text-sm text-emerald-700 dark:text-emerald-300 shadow-lg max-w-sm animate-slide-in-right">
+          <span className="flex-1">{infoMessage}</span>
+          <button onClick={() => setInfoMessage("")} className="shrink-0 text-xs text-emerald-400 hover:text-emerald-600" aria-label="Tutup">✕</button>
         </div>
       )}
       {/* Banner ringkasan late dihapus (makan space) — info late tetap tampil
@@ -854,7 +872,7 @@ export default function AuftraegePage() {
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium transition-colors ${
             showLateOnly
               ? "border-red-500/50 bg-red-500/15 text-red-700"
-              : "border-[var(--border)] hover:bg-[var(--background)] opacity-70 hover:opacity-100"
+              : "border-[var(--border)] hover:bg-[var(--nav-hover-bg)] opacity-70 hover:opacity-100"
           }`}
         >
           <span className={`h-1.5 w-1.5 rounded-full ${showLateOnly ? "bg-red-500" : "opacity-40 bg-current"}`} />
@@ -934,7 +952,7 @@ export default function AuftraegePage() {
                       <label
                         key={key}
                         className={`flex items-center gap-2 rounded px-2 py-1 text-xs transition-colors ${
-                          locked ? "opacity-40 cursor-not-allowed" : "cursor-pointer hover:bg-[var(--background)]"
+                          locked ? "opacity-40 cursor-not-allowed" : "cursor-pointer hover:bg-[var(--nav-hover-bg)]"
                         }`}
                       >
                         <input
@@ -957,7 +975,7 @@ export default function AuftraegePage() {
                     <div className="my-1 border-t" style={{ borderColor: "var(--border)" }} />
                     <button
                       onClick={() => setHiddenCols(new Set())}
-                      className="w-full rounded px-2 py-1 text-left text-xs text-[#f5a524] hover:bg-[var(--background)] transition-colors"
+                      className="w-full rounded px-2 py-1 text-left text-xs text-[#f5a524] hover:bg-[var(--nav-hover-bg)] transition-colors"
                     >
                       Reset (tampilkan semua)
                     </button>
@@ -999,7 +1017,7 @@ export default function AuftraegePage() {
           onRowContextMenu={(e, a) => handleRowContextMenu(e, a)}
           rowAttrs={(a) => ({ "data-row-id": a.id })}
           density={density}
-          stickyLeftBase={44}
+          stickyLeftBase={40}
           focusId={focusedId}
           emptyState={
             <div className="py-24 text-center text-xs italic opacity-50">
@@ -1084,16 +1102,12 @@ export default function AuftraegePage() {
         // (Project Info/Ready/On Process/Nilai Staff/Selesai) → "project_info"
         // supaya hasil extract masuk ke status yang sesuai, bukan selalu Auftrag.
         defaultDocType={activeTab === "AUFTRAG" ? "auftrag" : "project_info"}
-        onSaved={async ({ created, updated, deleted, failed }) => {
+        onSaved={async () => {
           // Refresh data — modal yang putuskan kapan menutup (kalau ada
           // peringatan/skipped, modal tetap terbuka menampilkan laporan).
+          // Notifikasi "Extract selesai" dihapus — laporan detail (baru/ditimpa/
+          // skip) sudah ditampilkan di dalam modal extract.
           await refetchAuftraege();
-          const parts: string[] = [];
-          if (created) parts.push(`${created} baru`);
-          if (updated) parts.push(`${updated} ditimpa`);
-          if (deleted) parts.push(`${deleted} Auftrag digantikan`);
-          if (failed) parts.push(`${failed} dilewati / gagal`);
-          setInfoMessage(`Extract selesai — ${parts.join(", ") || "tidak ada perubahan"}.`);
         }}
       />
     </div>

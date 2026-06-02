@@ -43,7 +43,13 @@
       "Bash(npx tsc *)",
       "Bash(netstat -ano)",
       "Bash(findstr 64744)",
-      "Bash(cmd //c \"wmic process where ProcessId=64744 get CommandLine /value 2>nul\")"
+      "Bash(cmd //c \"wmic process where ProcessId=64744 get CommandLine /value 2>nul\")",
+      "Bash(cmd //c \"taskkill /PID 5816 /F\")",
+      "Bash(python3 -c ' *)",
+      "Bash(python3 -c \"import ast; ast.parse\\(open\\('main.py'\\).read\\(\\)\\); print\\('main.py: OK'\\)\")",
+      "Bash(python3 -c \"import ast; ast.parse\\(open\\('services/pdf_parser.py'\\).read\\(\\)\\); print\\('pdf_parser.py: OK'\\)\")",
+      "Bash(git remote *)",
+      "Bash(git add *)"
     ]
   }
 }

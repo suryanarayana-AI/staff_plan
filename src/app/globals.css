@@ -71,32 +71,74 @@
 .gantt-grid::-webkit-scrollbar { height: 8px; width: 8px; }
 .gantt-grid::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 4px; }
 
-/* ── Auftraege app tokens ── */
+/* ── Auftraege app tokens ──
+   Mengikuti palet webapp (globals.css): light & dark mode pakai HANYA
+   --card / --border / --foreground / --accent. Token tambahan yang dipakai
+   DataTable (--dt-header-bg, --bg-elevated, --border-subtle) di-derive dari
+   palet itu supaya tabel Aufträge identik webapp:
+     - header tabel = --card (putih di light), bukan abu-abu
+     - base baris + tint = --card (tanpa zebra)
+     - garis grid 1 warna = --border (#d4d4d8 light) */
 .auftraege-app {
+  /* Palet inti (identik webapp). Dark mode hanya meng-override 4 warna ini
+     (lihat .dark .auftraege-app) — semua token turunan di bawah otomatis ikut
+     karena pakai var() yang di-resolve saat dipakai. */
   --background: #f7f7f8;
   --foreground: #18181b;
   --card:       #ffffff;
   --border:     #d4d4d8;
   --accent:     #f5a524;
+
+  /* Token turunan — komponen auftraege (ExtractModal, SlideOver, CommandPalette,
+     TableFilters, dll) memakai set token lebih kaya ini; di-derive dari palet
+     webapp supaya konsisten di light & dark. webapp sendiri: surface=card,
+     surface-subtle=background, teks sekunder=foreground+opacity. */
+  --dt-header-bg:    var(--card);
+  --bg-elevated:     var(--card);
+  --bg-sidebar:      var(--card);
+  --bg-subtle:       var(--background);
+  --bg-muted:        color-mix(in srgb, var(--foreground) 8%, var(--card));
+  --border-subtle:   var(--border);
+  --text-primary:    var(--foreground);
+  --text-secondary:  color-mix(in srgb, var(--foreground) 62%, var(--card));
+  --text-muted:      color-mix(in srgb, var(--foreground) 42%, var(--card));
+  --text-disabled:   color-mix(in srgb, var(--foreground) 26%, var(--card));
+  --input-bg:        var(--card);
+  --input-border:    var(--border);
+  --input-text:      var(--foreground);
+  /* nav-hover: sedikit lebih gelap supaya terlihat di light mode (card putih) */
+  --nav-hover-bg:    color-mix(in srgb, var(--foreground) 7%, var(--card));
+  --nav-hover-text:  var(--foreground);
+  --row-hover-bg:    color-mix(in srgb, var(--foreground) 5%, var(--card));
+  /* nav-active: amber-tinted supaya konsisten dengan aksen webapp (#f5a524) */
+  --nav-active-bg:   color-mix(in srgb, #f5a524 12%, var(--card));
+  --nav-active-text: #92400e;
+
   background: var(--background);
   color: var(--foreground);
 }
 .dark .auftraege-app {
-  --background: #0f1117;
-  --foreground: #f1f5f9;
-  --card:       #1a1d27;
-  --border:     #232638;
+  /* Cukup override 4 warna inti (palet dark webapp) — semua token turunan
+     di .auftraege-app otomatis recompute karena memakai var(). */
+  --background: #0b0d10;
+  --foreground: #e7e9ec;
+  --card:       #14171c;
+  --border:     #23272e;
+  /* nav-active dark: amber lebih terang supaya kontras di atas card gelap */
+  --nav-active-bg:   color-mix(in srgb, #f5a524 18%, var(--card));
+  --nav-active-text: #fbbf24;
 }
 .auftraege-app .card {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
 }
+/* Grid vertikal (webapp pakai border-r di tiap sel). Garis horizontal
+   di-handle inline oleh DataTable (border-bottom = var(--border-subtle) yang
+   di scope ini = var(--border)), jadi TIDAK ada border-top di sini supaya
+   tidak dobel. */
 .auftraege-app table th,
 .auftraege-app table td { border-right: 1px solid var(--border); }
-.auftraege-app table tbody td { border-top: 1px solid var(--border); }
-.auftraege-app table th:last-child,
-.auftraege-app table td:last-child { border-right: none; }
 
 @keyframes slide-in-right {
   from { transform: translateX(100%); }
