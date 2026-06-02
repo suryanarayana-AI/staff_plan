@@ -424,7 +424,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
   // --- Modal save ---
   const handleModalSave = useCallback(async (data: {
     employeeId: string; projectId: string | null; type: string;
-    startDate: string; endDate: string; notes: string; deadlineMark: AssignmentWithRelations["deadlineMark"];
+    startDate: string; endDate: string; notes: string;
   }) => {
     const signal = makeFetchSignal();
 
