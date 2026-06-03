@@ -28,6 +28,9 @@ export type Assignment = {
   endDate: string;
   notes: string;
   deadlineMark: DeadlineMark;
+  /** Grup weekend-split: segmen-segmen dari satu assignment logis berbagi id ini.
+   *  null = assignment tunggal (tidak dipecah). */
+  splitGroupId: string | null;
 };
 
 export type AssignmentWithRelations = Assignment & {

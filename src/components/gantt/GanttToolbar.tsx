@@ -368,7 +368,7 @@ export default function GanttToolbar({
             onClick={() => { onFilterEmployeeChange(""); onFilterProjectChange(""); }}
             className="flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium transition-colors"
             style={{ color: "var(--text-muted)" }}
-            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "#fee2e2"; (e.currentTarget as HTMLButtonElement).style.color = "#dc2626"; }}
+            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "color-mix(in srgb, #ef4444 12%, var(--bg-elevated))"; (e.currentTarget as HTMLButtonElement).style.color = "#dc2626"; }}
             onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = ""; (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
           >
             <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
@@ -382,7 +382,7 @@ export default function GanttToolbar({
       <div className="flex-1" />
 
       {/* Add split-button */}
-      <div ref={addMenuRef} className="relative flex items-stretch shadow-sm shadow-blue-200">
+      <div ref={addMenuRef} className="relative flex items-stretch">
         <button onClick={onAddAssignment}
           className="flex items-center gap-1.5 h-8 rounded-l-lg bg-blue-600 pl-3 pr-3 text-xs font-semibold text-white hover:bg-blue-700 active:bg-blue-800 transition-colors whitespace-nowrap"
         >
@@ -403,10 +403,10 @@ export default function GanttToolbar({
           <div role="menu" className="absolute right-0 top-full mt-1.5 z-50 w-60 overflow-hidden rounded-xl py-1 shadow-xl" style={dropdownStyle}>
             <button role="menuitem" onClick={() => { setAddMenuOpen(false); onAddAssignment(); }}
               className="flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors"
-              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-active-bg)"; }}
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
               onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = ""; }}
             >
-              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-blue-100 text-blue-700">
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
                 <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                 </svg>
@@ -421,10 +421,10 @@ export default function GanttToolbar({
 
             <button role="menuitem" onClick={() => { setAddMenuOpen(false); onAddLeave(); }}
               className="flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors"
-              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "#fef3c7"; }}
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
               onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = ""; }}
             >
-              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700">
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-amber-500 text-white">
                 <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>

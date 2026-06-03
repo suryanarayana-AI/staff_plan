@@ -1,90 +1,325 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import DataTable, { type DTColumn, type SortState } from "@/components/DataTable";
 import type { Employee } from "@/types";
 
-const inputStyle: React.CSSProperties = {
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Hash nama → warna HSL deterministik untuk avatar. */
+function nameToColor(str: string): string {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) hash = str.charCodeAt(i) + ((hash << 5) - hash);
+  const h = Math.abs(hash) % 360;
+  return `hsl(${h}, 52%, 46%)`;
+}
+
+function initials(name: string): string {
+  return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+}
+
+// ── Sub-components ────────────────────────────────────────────────────────────
+
+function Avatar({ name, size = 32 }: { name: string; size?: number }) {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white select-none"
+      style={{ width: size, height: size, fontSize: size * 0.36, background: nameToColor(name) }}
+      aria-hidden
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const active = status === "ACTIVE";
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+      active
+        ? "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300"
+        : "bg-zinc-100 dark:bg-zinc-800/40 text-zinc-500 dark:text-zinc-400"
+    }`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-emerald-500" : "bg-zinc-400"}`} />
+      {active ? "Active" : "Inactive"}
+    </span>
+  );
+}
+
+// ── Input style shared ────────────────────────────────────────────────────────
+
+const fieldCls = "w-full rounded-lg border px-3 py-2 text-sm outline-none transition-colors focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:opacity-50";
+const fieldStyle: React.CSSProperties = {
   background: "var(--input-bg)",
-  border: "1px solid var(--input-border)",
+  borderColor: "var(--input-border)",
   color: "var(--input-text)",
-  borderRadius: "0.375rem",
-  padding: "0.5rem 0.75rem",
-  fontSize: "0.875rem",
-  flex: 1,
 };
-const inputFocusCls = "focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 transition-colors";
+
+// ── Detail / Edit Panel ───────────────────────────────────────────────────────
+
+function DetailPanel({
+  employee,
+  onSaved,
+  onDeleted,
+  onClose,
+}: {
+  employee: Employee | null; // null = new
+  onSaved: (emp: Employee) => void;
+  onDeleted: (id: string) => void;
+  onClose: () => void;
+}) {
+  const isNew = !employee;
+  const [name, setName]         = useState(employee?.name ?? "");
+  const [position, setPosition] = useState(employee?.position ?? "");
+  const [status, setStatus]     = useState(employee?.status ?? "ACTIVE");
+  const [saving, setSaving]     = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [showDel, setShowDel]   = useState(false);
+  const [err, setErr]           = useState("");
+
+  // Sync ke employee saat berubah (mis. klik row lain)
+  useEffect(() => {
+    setName(employee?.name ?? "");
+    setPosition(employee?.position ?? "");
+    setStatus(employee?.status ?? "ACTIVE");
+    setErr("");
+  }, [employee]);
+
+  const handleSave = async () => {
+    if (!name.trim() || saving) return;
+    setSaving(true); setErr("");
+    try {
+      if (isNew) {
+        const res = await fetch("/api/employees", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name.trim(), position: position.trim() }),
+        });
+        if (!res.ok) throw new Error();
+        onSaved(await res.json());
+      } else {
+        const res = await fetch(`/api/employees/${employee.id}`, {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name.trim(), position: position.trim(), status }),
+        });
+        if (!res.ok) throw new Error();
+        onSaved(await res.json());
+      }
+    } catch { setErr("Failed to save. Please try again."); }
+    finally { setSaving(false); }
+  };
+
+  const handleDelete = async () => {
+    if (!employee || deleting) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/employees/${employee.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      onDeleted(employee.id);
+    } catch { setErr("Failed to delete."); setDeleting(false); setShowDel(false); }
+  };
+
+  const busy = saving || deleting;
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Panel header */}
+      <div className="flex items-center justify-between px-5 py-4 border-b shrink-0" style={{ borderColor: "var(--border)" }}>
+        <div>
+          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+            {isNew ? "New Employee" : "Employee Details"}
+          </h2>
+          {!isNew && (
+            <p className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+              ID: <span className="font-mono">{employee.id.slice(-8)}</span>
+            </p>
+          )}
+        </div>
+        <button onClick={onClose} className="rounded-md p-1.5 transition-colors"
+          style={{ color: "var(--text-muted)" }}
+          onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
+          onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = ""; }}
+        >
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      {/* Avatar + name preview (edit mode) */}
+      {!isNew && (
+        <div className="flex items-center gap-3 px-5 py-4 border-b shrink-0" style={{ borderColor: "var(--border-subtle)", background: "var(--bg-subtle)" }}>
+          <Avatar name={name || employee.name} size={44} />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold truncate" style={{ color: "var(--text-primary)" }}>{employee.name}</p>
+            <p className="text-xs truncate mt-0.5" style={{ color: "var(--text-muted)" }}>{employee.position || "—"}</p>
+          </div>
+          <div className="ml-auto shrink-0"><StatusBadge status={employee.status} /></div>
+        </div>
+      )}
+
+      {/* Form fields */}
+      <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+            Full Name <span className="text-red-500">*</span>
+          </label>
+          <input value={name} onChange={e => setName(e.target.value)} disabled={busy}
+            placeholder="e.g. Budi Santoso"
+            onKeyDown={e => { if (e.key === "Enter") void handleSave(); }}
+            className={fieldCls} style={fieldStyle} autoFocus={isNew}
+          />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Position</label>
+          <input value={position} onChange={e => setPosition(e.target.value)} disabled={busy}
+            placeholder="e.g. 3D Modeler"
+            onKeyDown={e => { if (e.key === "Enter") void handleSave(); }}
+            className={fieldCls} style={fieldStyle}
+          />
+        </div>
+        {!isNew && (
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Status</label>
+            <div className="flex gap-2">
+              {["ACTIVE", "INACTIVE"].map((s) => (
+                <button key={s} type="button" disabled={busy} onClick={() => setStatus(s)}
+                  className={`flex-1 rounded-lg border py-2 text-xs font-semibold transition-all ${
+                    status === s
+                      ? s === "ACTIVE"
+                        ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300"
+                        : "border-zinc-400 bg-zinc-100 dark:bg-zinc-800/40 text-zinc-600 dark:text-zinc-300"
+                      : "border-[var(--border)] text-[var(--text-muted)] bg-[var(--bg-elevated)]"
+                  }`}
+                >
+                  {s === "ACTIVE" ? "Active" : "Inactive"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {err && <p className="text-xs text-red-600 dark:text-red-400">{err}</p>}
+      </div>
+
+      {/* Footer actions */}
+      <div className="shrink-0 border-t px-5 py-4 flex items-center justify-between gap-2" style={{ borderColor: "var(--border)" }}>
+        {!isNew ? (
+          <button onClick={() => setShowDel(true)} disabled={busy}
+            className="flex items-center gap-1.5 text-xs font-medium text-red-500 hover:text-red-700 disabled:opacity-40 transition-colors"
+          >
+            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+            </svg>
+            {deleting ? "Deleting…" : "Delete"}
+          </button>
+        ) : <div />}
+        <div className="flex gap-2">
+          <button onClick={onClose} disabled={busy}
+            className="rounded-lg px-4 py-2 text-xs font-medium transition-colors disabled:opacity-50"
+            style={{ border: "1px solid var(--border)", color: "var(--text-secondary)", background: "var(--bg-elevated)" }}
+            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+            onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-elevated)"; }}
+          >Cancel</button>
+          <button onClick={handleSave} disabled={busy || !name.trim()}
+            className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 transition-colors flex items-center gap-1.5"
+          >
+            {saving && <svg className="h-3 w-3 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" className="opacity-25"/><path fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" className="opacity-75"/></svg>}
+            {isNew ? "Create" : "Save changes"}
+          </button>
+        </div>
+      </div>
+
+      {showDel && (
+        <ConfirmDialog title="Delete Employee"
+          message={`Delete "${employee?.name}"? All their assignments will also be removed.`}
+          confirmLabel="Delete" confirmVariant="danger"
+          onConfirm={handleDelete} onCancel={() => setShowDel(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function EmployeesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState("");
-  const [showForm, setShowForm]   = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [name, setName]           = useState("");
-  const [position, setPosition]   = useState("");
-  const [saving, setSaving]       = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [empSort, setEmpSort] = useState<SortState>(null);
+  const [search, setSearch]       = useState("");
+  const [hideInactive, setHideInactive]       = useState(false);
+  const [groupByPosition, setGroupByPosition] = useState(false);
+  const [selected, setSelected]   = useState<Employee | null | "new">(null);
 
-  useEffect(() => {
-    fetch("/api/employees")
-      .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
-      .then(setEmployees)
-      .catch(() => setError("Failed to load employees."))
-      .finally(() => setLoading(false));
+  const fetchAll = useCallback(async () => {
+    try {
+      const r = await fetch("/api/employees");
+      if (!r.ok) throw new Error();
+      setEmployees(await r.json());
+    } catch { /* ignore */ }
+    finally { setLoading(false); }
   }, []);
 
-  const handleSave = async () => {
-    if (!name.trim() || saving) return;
-    setSaving(true); setError("");
-    try {
-      if (editingId) {
-        const res = await fetch(`/api/employees/${editingId}`, {
-          method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, position }),
-        });
-        if (!res.ok) throw new Error();
-        const updated = await res.json();
-        setEmployees(employees.map((e) => (e.id === updated.id ? updated : e)));
-      } else {
-        const res = await fetch("/api/employees", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, position, order: employees.length }),
-        });
-        if (!res.ok) throw new Error();
-        const created = await res.json();
-        setEmployees([...employees, created]);
+  useEffect(() => { void fetchAll(); }, [fetchAll]);
+
+  const filtered = employees
+    .filter((e) => {
+      if (hideInactive && e.status !== "ACTIVE") return false;
+      if (search) {
+        const q = search.toLowerCase();
+        return e.name.toLowerCase().includes(q) || e.position.toLowerCase().includes(q);
       }
-      setName(""); setPosition(""); setEditingId(null); setShowForm(false);
-    } catch {
-      setError("Failed to save employee. Please try again.");
-    } finally { setSaving(false); }
+      return true;
+    })
+    .sort((a, b) => a.order - b.order);
+
+  // Group by position
+  const groups: { label: string; items: Employee[] }[] = groupByPosition
+    ? (() => {
+        const map = new Map<string, Employee[]>();
+        for (const e of filtered) {
+          const key = e.position?.trim() || "No Position";
+          if (!map.has(key)) map.set(key, []);
+          map.get(key)!.push(e);
+        }
+        return [...map.entries()]
+          .sort(([a], [b]) => a === "No Position" ? 1 : b === "No Position" ? -1 : a.localeCompare(b))
+          .map(([label, items]) => ({ label, items }));
+      })()
+    : [{ label: "", items: filtered }];
+
+  const inactiveCount = employees.filter((e) => e.status !== "ACTIVE").length;
+
+  const handleSaved = (emp: Employee) => {
+    setEmployees((prev) => {
+      const idx = prev.findIndex((e) => e.id === emp.id);
+      return idx >= 0 ? prev.map((e) => e.id === emp.id ? emp : e) : [...prev, emp];
+    });
+    setSelected(emp);
   };
 
-  const handleEdit = (emp: Employee) => {
-    setEditingId(emp.id); setName(emp.name); setPosition(emp.position); setShowForm(true);
+  const handleDeleted = (id: string) => {
+    setEmployees((prev) => prev.filter((e) => e.id !== id));
+    setSelected(null);
   };
 
-  const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
-    setError("");
-    try {
-      const res = await fetch(`/api/employees/${deleteTarget}`, { method: "DELETE" });
-      if (!res.ok) throw new Error();
-      setEmployees(employees.filter((e) => e.id !== deleteTarget));
-    } catch { setError("Failed to delete employee."); }
-    setDeleteTarget(null);
-  };
+  const panelOpen = selected !== null;
 
   if (loading) {
     return (
-      <div className="p-6">
-        <h1 className="mb-6 text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Employees</h1>
-        <div className="space-y-3">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="h-14 animate-pulse rounded-lg" style={{ background: "var(--bg-subtle)" }} />
+      <div className="flex h-full flex-col">
+        <div className="shrink-0 px-5 py-3 border-b flex items-center gap-3" style={{ background: "var(--bg-sidebar)", borderColor: "var(--border)" }}>
+          <div className="h-5 w-28 animate-pulse rounded" style={{ background: "var(--bg-muted)" }} />
+          <div className="ml-auto h-7 w-28 animate-pulse rounded" style={{ background: "var(--bg-muted)" }} />
+        </div>
+        <div className="flex-1 p-5 space-y-2">
+          {[...Array(8)].map((_, i) => (
+            <div key={i} className="flex items-center gap-3 rounded-lg px-4 py-3 animate-pulse" style={{ background: "var(--bg-subtle)" }}>
+              <div className="h-8 w-8 rounded-full shrink-0" style={{ background: "var(--bg-muted)" }} />
+              <div className="space-y-1.5 flex-1">
+                <div className="h-3 w-36 rounded" style={{ background: "var(--bg-muted)" }} />
+                <div className="h-2.5 w-24 rounded" style={{ background: "var(--bg-muted)" }} />
+              </div>
+            </div>
           ))}
         </div>
       </div>
@@ -92,113 +327,184 @@ export default function EmployeesPage() {
   }
 
   return (
-    <div className="p-6">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Employees</h1>
-        <button
-          onClick={() => { setEditingId(null); setName(""); setPosition(""); setShowForm(true); }}
-          className="flex items-center gap-1.5 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
-        >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-          </svg>
-          Add Employee
-        </button>
+    <div className="flex h-full overflow-hidden">
+      {/* ── Left: List panel ── */}
+      <div className={`flex flex-col border-r transition-all duration-200 ${panelOpen ? "w-[340px] shrink-0" : "flex-1"}`}
+        style={{ borderColor: "var(--border)", background: "var(--bg-page)" }}
+      >
+        {/* Topbar */}
+        <header className="shrink-0 border-b px-4 py-3 space-y-2.5" style={{ background: "var(--bg-sidebar)", borderColor: "var(--border)" }}>
+          {/* Title row */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Employees</h1>
+              <span className="rounded-full px-2 py-0.5 text-[10px] font-medium tabular-nums"
+                style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}>
+                {filtered.length}{filtered.length !== employees.length && `/${employees.length}`}
+              </span>
+            </div>
+            <button
+              onClick={() => setSelected("new")}
+              className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+            >
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+              </svg>
+              Add
+            </button>
+          </div>
+
+          {/* Search */}
+          <div className="relative">
+            <svg className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5"
+              style={{ color: "var(--text-muted)" }} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
+            <input value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="Search name or position…"
+              className="w-full rounded-md pl-8 pr-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
+              style={{ background: "var(--bg-subtle)", border: "1px solid var(--border)", color: "var(--input-text)" }}
+            />
+          </div>
+
+          {/* Toolbar toggles */}
+          {/* Toolbar: view mode + hide inactive */}
+          <div className="flex items-center justify-between gap-2">
+            {/* List / Group segmented control */}
+            <div className="flex gap-0.5 rounded-lg p-0.5" style={{ background: "var(--bg-subtle)", border: "1px solid var(--border)" }}>
+              {([
+                { val: false, label: "List",  icon: "M3.75 9h16.5M3.75 15h16.5" },
+                { val: true,  label: "Group", icon: "M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z" },
+              ] as const).map(({ val, label, icon }) => (
+                <button key={label} onClick={() => setGroupByPosition(val)}
+                  className="flex items-center gap-1.5 rounded-md px-3 py-1 text-[11px] font-medium transition-all whitespace-nowrap"
+                  style={groupByPosition === val
+                    ? { background: "var(--bg-elevated)", color: "var(--text-primary)", boxShadow: "0 1px 2px rgba(0,0,0,0.1)" }
+                    : { color: "var(--text-muted)" }}
+                  onMouseEnter={e => { if (groupByPosition !== val) (e.currentTarget as HTMLButtonElement).style.color = "var(--text-secondary)"; }}
+                  onMouseLeave={e => { if (groupByPosition !== val) (e.currentTarget as HTMLButtonElement).style.color = ""; }}
+                >
+                  <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" d={icon} />
+                  </svg>
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Hide inactive — hanya tampil kalau ada inactive */}
+            {inactiveCount > 0 && (
+              <button
+                onClick={() => setHideInactive((v) => !v)}
+                title={hideInactive ? `Show ${inactiveCount} inactive` : `Hide ${inactiveCount} inactive`}
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
+                style={hideInactive
+                  ? { color: "var(--text-secondary)", background: "var(--bg-muted)" }
+                  : { color: "var(--text-muted)" }}
+                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
+                onMouseLeave={e => { if (!hideInactive) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
+              >
+                <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                  {hideInactive
+                    ? <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+                    : <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  }
+                </svg>
+                <span className="tabular-nums">{inactiveCount}</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Employee list */}
+        <div className="flex-1 overflow-y-auto">
+          {filtered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 gap-2">
+              <svg className="h-8 w-8 opacity-20" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" style={{ color: "var(--text-muted)" }}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+              </svg>
+              <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                {search ? `No results for "${search}"` : "No employees yet"}
+              </p>
+            </div>
+          ) : (
+            groups.map(({ label, items }) => (
+              <div key={label || "_flat"}>
+                {/* Group section header */}
+                {groupByPosition && (
+                  <div className="sticky top-0 z-10 flex items-center gap-2 px-4 py-1.5 border-b"
+                    style={{ background: "var(--bg-subtle)", borderColor: "var(--border-subtle)" }}>
+                    <span className="text-[10px] font-semibold uppercase tracking-widest truncate"
+                      style={{ color: "var(--text-muted)" }}>
+                      {label}
+                    </span>
+                    <span className="ml-auto text-[10px] tabular-nums shrink-0" style={{ color: "var(--text-disabled)" }}>
+                      {items.length}
+                    </span>
+                  </div>
+                )}
+                {/* Rows */}
+                {items.map((emp) => {
+                  const isSelected = selected !== "new" && (selected as Employee | null)?.id === emp.id;
+                  const isInactive = emp.status !== "ACTIVE";
+                  return (
+                    <button key={emp.id} onClick={() => setSelected(emp)}
+                      className="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors"
+                      style={{
+                        background: isSelected ? "var(--nav-active-bg)" : "transparent",
+                        borderLeft: isSelected ? "2px solid #3b82f6" : "2px solid transparent",
+                        opacity: isInactive ? 0.6 : 1,
+                      }}
+                      onMouseEnter={e => { if (!isSelected) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+                      onMouseLeave={e => { if (!isSelected) (e.currentTarget as HTMLButtonElement).style.background = "transparent"; }}
+                    >
+                      <Avatar name={emp.name} size={32} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold truncate" style={{ color: isSelected ? "var(--nav-active-text)" : "var(--text-primary)" }}>
+                          {emp.name}
+                        </p>
+                        {!groupByPosition && (
+                          <p className="text-[11px] truncate mt-0.5" style={{ color: "var(--text-muted)" }}>
+                            {emp.position || <span className="italic">No position</span>}
+                          </p>
+                        )}
+                      </div>
+                      {isInactive && (
+                        <span className="shrink-0 text-[10px] rounded-full px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-400">
+                          Inactive
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </div>
       </div>
 
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+      {/* ── Right: Detail / Edit panel ── */}
+      {panelOpen && (
+        <div className="flex-1 min-w-0 overflow-hidden" style={{ background: "var(--bg-elevated)" }}>
+          <DetailPanel
+            employee={selected === "new" ? null : selected}
+            onSaved={handleSaved}
+            onDeleted={handleDeleted}
+            onClose={() => setSelected(null)}
+          />
         </div>
       )}
 
-      {showForm && (
-        <div className="mb-6 rounded-lg p-4" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
-          <h3 className="mb-3 text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>
-            {editingId ? "Edit Employee" : "New Employee"}
-          </h3>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              value={name} onChange={(e) => setName(e.target.value)}
-              placeholder="Name" disabled={saving}
-              className={inputFocusCls} style={inputStyle}
-            />
-            <input
-              value={position} onChange={(e) => setPosition(e.target.value)}
-              placeholder="Position" disabled={saving}
-              className={inputFocusCls} style={inputStyle}
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={handleSave} disabled={saving || !name.trim()}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2 whitespace-nowrap transition-colors"
-              >
-                {saving && (
-                  <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
-                    <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" className="opacity-25" />
-                    <path fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" className="opacity-75" />
-                  </svg>
-                )}
-                {editingId ? "Update" : "Add"}
-              </button>
-              <button
-                onClick={() => setShowForm(false)} disabled={saving}
-                className="rounded-md px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors"
-                style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", color: "var(--text-secondary)" }}
-                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-elevated)"; }}
-              >
-                Cancel
-              </button>
-            </div>
+      {/* ── Empty state (no selection) ── */}
+      {!panelOpen && employees.length > 0 && (
+        <div className="hidden lg:flex flex-1 items-center justify-center" style={{ background: "var(--bg-page)" }}>
+          <div className="text-center">
+            <svg className="mx-auto h-10 w-10 mb-3 opacity-20" fill="none" viewBox="0 0 24 24" strokeWidth={1.2} stroke="currentColor" style={{ color: "var(--text-muted)" }}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+            </svg>
+            <p className="text-xs" style={{ color: "var(--text-muted)" }}>Select an employee to view details</p>
           </div>
         </div>
-      )}
-
-      <div className="rounded-lg overflow-x-auto" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
-        <DataTable<Employee>
-          data={employees}
-          rowKey={(e) => e.id}
-          sort={empSort}
-          onSortChange={setEmpSort}
-          emptyState={
-            <div className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-              No employees yet. Click &quot;Add Employee&quot; to get started.
-            </div>
-          }
-          columns={[
-            { id: "no", header: "NO", align: "center", width: 72, sortable: true, sortValue: (e) => e.order,
-              cell: (e) => <span className="text-sm tabular-nums" style={{ color: "var(--text-muted)" }}>{e.order + 1}</span> },
-            { id: "name", header: "Name", sortable: true, sortValue: (e) => e.name,
-              cell: (e) => <span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{e.name}</span> },
-            { id: "position", header: "Position", sortable: true, sortValue: (e) => e.position,
-              cell: (e) => <span className="text-sm" style={{ color: "var(--text-secondary)" }}>{e.position || "-"}</span> },
-            { id: "status", header: "Status", sortable: true, sortValue: (e) => e.status,
-              cell: (e) => (
-                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                  e.status === "ACTIVE"
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                    : "bg-zinc-500/15 text-zinc-600 dark:text-zinc-300"
-                }`}>{e.status}</span>
-              ) },
-            { id: "actions", header: "Actions", align: "right", width: 140,
-              cell: (e) => (
-                <span onClick={(ev) => ev.stopPropagation()}>
-                  <button onClick={() => handleEdit(e)} className="mr-2 text-sm text-[#f5a524] hover:brightness-110 transition-colors">Edit</button>
-                  <button onClick={() => setDeleteTarget(e.id)} className="text-sm text-red-600 dark:text-red-400 hover:brightness-110 transition-colors">Delete</button>
-                </span>
-              ) },
-          ] satisfies DTColumn<Employee>[]}
-        />
-      </div>
-
-      {deleteTarget && (
-        <ConfirmDialog
-          title="Delete Employee"
-          message="Are you sure you want to delete this employee? All their assignments will also be removed."
-          confirmLabel="Delete" confirmVariant="danger"
-          onConfirm={handleDeleteConfirm} onCancel={() => setDeleteTarget(null)}
-        />
       )}
     </div>
   );

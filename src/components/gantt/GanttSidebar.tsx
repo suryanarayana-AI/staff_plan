@@ -6,20 +6,13 @@ import { useMemo } from "react";
 
 const VIRTUAL_BUFFER = 4;
 
-const AVATAR_COLORS = [
-  { bg: "#dbeafe", text: "#1d4ed8" },
-  { bg: "#d1fae5", text: "#065f46" },
-  { bg: "#ede9fe", text: "#6d28d9" },
-  { bg: "#ffedd5", text: "#c2410c" },
-  { bg: "#ffe4e6", text: "#be123c" },
-  { bg: "#cffafe", text: "#0e7490" },
-  { bg: "#fef3c7", text: "#92400e" },
-  { bg: "#e0e7ff", text: "#3730a3" },
-];
-
-function getAvatarStyle(name: string) {
-  const code = name.split("").reduce((acc, c) => acc + c.charCodeAt(0), 0);
-  return AVATAR_COLORS[code % AVATAR_COLORS.length];
+/** Avatar: warna HSL deterministik dari nama — kontras di light & dark mode. */
+function getAvatarStyle(name: string): { bg: string; text: string } {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  const h = Math.abs(hash) % 360;
+  // bg: warna saturated sedang — cukup vivid di keduanya; text: putih selalu kontras.
+  return { bg: `hsl(${h}, 52%, 46%)`, text: "#ffffff" };
 }
 
 function getInitials(name: string): string {

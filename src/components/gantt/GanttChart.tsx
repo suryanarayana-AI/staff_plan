@@ -34,6 +34,10 @@ const API_LEAVES = "/api/leaves";
 const assignmentUrl = (id: string) => `${API_ASSIGNMENTS}/${id}`;
 const leaveUrl = (id: string) => `${API_LEAVES}/${id}`;
 
+function projectDisplayName(project: Project): string {
+  return project.planningLabel || [project.coordinator, project.code, project.name].filter(Boolean).join(" - ");
+}
+
 type Props = {
   employees: Employee[];
   projects: Project[];
@@ -52,9 +56,16 @@ type Props = {
 // "menumpuk random" akibat dua algoritma overlap yang dulu beda definisi.
 
 export default function GanttChart({ employees, projects, assignments, leaves, onAssignmentsChange, onLeavesChange }: Props) {
-  const [viewMode, setViewMode] = useState<ViewMode>("week");
-  const [config, setConfig] = useState<GanttConfig>(() => getDefaultConfig("week"));
-  const [markWeekends, setMarkWeekends] = useState(true);
+  // Default saat load/refresh: mode "day", weekend TETAP TAMPIL (konvensi
+  // profesional) dengan arsiran abu-abu netral tipis sebagai penanda hari
+  // non-kerja. "Mark weekends" (highlight kuat opsional) default OFF.
+  const [viewMode, setViewMode] = useState<ViewMode>("day");
+  const [config, setConfig] = useState<GanttConfig>(() => ({
+    ...getDefaultConfig("day"),
+    excludeWeekends: false,
+    markWeekends: false,
+  }));
+  const [markWeekends, setMarkWeekends] = useState(false);
   const [excludeWeekends, setExcludeWeekends] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAssignment, setEditingAssignment] = useState<AssignmentWithRelations | null>(null);
@@ -646,7 +657,8 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
     e: React.MouseEvent, a: AssignmentWithRelations, date: Date,
   ) => {
     const emp = employees.find((x) => x.id === a.employeeId);
-    const projectLabel = a.project ? `${a.project.code}` : a.type;
+    const project = a.projectId ? projects.find((p) => p.id === a.projectId) ?? a.project : a.project;
+    const projectLabel = project ? projectDisplayName(project) : a.type;
     const header = emp
       ? `${emp.name} • ${projectLabel} — ${date.toLocaleDateString("id-ID", { day: "2-digit", month: "short" })}`
       : projectLabel;
@@ -655,7 +667,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
       y: e.clientY,
       items: buildLeaveMenuItems(a.employeeId, date, header, { assignment: a }),
     });
-  }, [employees, buildLeaveMenuItems]);
+  }, [employees, projects, buildLeaveMenuItems]);
 
   // --- Delete ---
   const handleDelete = useCallback(async (id: string) => {
@@ -722,6 +734,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
             <GanttHeader config={config} />
             <GanttGrid
               employees={filteredEmployees}
+              projects={projects}
               assignmentsByEmployee={assignmentsByEmployee}
               laneLayoutByEmployee={laneLayoutByEmployee}
               leavesByEmployee={leavesByEmployee}

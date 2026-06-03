@@ -187,11 +187,18 @@ export default function GanttBar({
       const originalEnd = new Date(assignment.endDate);
 
       if (type === "move") {
-        const durationMs = originalEnd.getTime() - new Date(assignment.startDate).getTime();
-        const snappedEnd = new Date(rawStart.getTime() + durationMs);
+        // Pertahankan rentang dalam satuan KOLOM (hari kerja saat excludeWeekends,
+        // hari kalender saat tidak) memakai pemetaan dateToX/xToDate yang sama.
+        // Ini menjaga lebar bar tetap konstan dan ujung selalu mendarat di kolom
+        // hari-kerja nyata — bukan akhir pekan yang akan di-clamp & bikin bar
+        // "loncat / resize sendiri".
+        const spanX =
+          dateToX(new Date(assignment.endDate), config) -
+          dateToX(new Date(assignment.startDate), config);
+        const newEnd = xToDate(newX + spanX, config);
         const newEmployeeId = getEmployeeAtClientY(e.clientY) ?? undefined;
         onUpdate(
-          assignment.id, rawStart, snappedEnd,
+          assignment.id, rawStart, newEnd,
           newEmployeeId !== assignment.employeeId ? newEmployeeId : undefined
         );
       } else if (type === "resize-left") {
@@ -267,6 +274,12 @@ export default function GanttBar({
   // Smart notch — carve the bar visually at every partial-leave interval so
   // the assignment no longer looks continuous across the izin. Uses a
   // mask-image with alternating opaque/transparent stops in local-bar coords.
+  //
+  // CATATAN: bar TIDAK lagi di-notch di akhir pekan. Standar tool planning
+  // profesional (MS Project/TeamGantt): bar digambar utuh & menerus melewati
+  // weekend; weekend cukup diarsir tipis di belakang sebagai penanda, bukan
+  // memutus bar. Notch hanya untuk cuti parsial (izin) yang memang harus
+  // memotong bar.
   const dayCellWidth =
     config.viewMode === "day" || config.viewMode === "hour"
       ? config.dayWidth
