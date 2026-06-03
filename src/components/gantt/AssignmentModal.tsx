@@ -140,7 +140,7 @@ export default function AssignmentModal({
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
         <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-title"
           className="w-full max-w-lg rounded-2xl shadow-2xl mx-4"
-          style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+          style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
