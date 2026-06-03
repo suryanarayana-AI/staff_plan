@@ -273,7 +273,15 @@ export function xToDate(x: number, config: GanttConfig): Date {
   if (isDayGranular(config.viewMode)) {
     if (config.excludeWeekends) {
       const weekdayIndex = Math.round(x / config.dayWidth);
-      return addWeekdaysToDate(config.startDate, weekdayIndex);
+      // Origin = hari kerja pertama pada/setelah startDate. WAJIB selaras dengan
+      // dateToX/weekdaysFromStart (yang menghitung weekday dari awal pekan kerja,
+      // karena akhir pekan di depan startDate menyumbang 0). Tanpa clamp ini,
+      // jika startDate jatuh di Sabtu/Minggu, addWeekdaysToDate(startDate, 0)
+      // mengembalikan hari weekend itu sendiri → tanggal meleset 1 kolom ke
+      // KIRI saat drag/resize. Navigasi month-snap memulai window di tgl 1 yang
+      // sering jatuh di akhir pekan, jadi bug ini sering muncul.
+      const origin = clampToWeekday(config.startDate, "start");
+      return addWeekdaysToDate(origin, weekdayIndex);
     }
     return addDays(config.startDate, Math.round(x / config.dayWidth));
   }
