@@ -56,9 +56,16 @@ type Props = {
 // "menumpuk random" akibat dua algoritma overlap yang dulu beda definisi.
 
 export default function GanttChart({ employees, projects, assignments, leaves, onAssignmentsChange, onLeavesChange }: Props) {
-  const [viewMode, setViewMode] = useState<ViewMode>("week");
-  const [config, setConfig] = useState<GanttConfig>(() => getDefaultConfig("week"));
-  const [markWeekends, setMarkWeekends] = useState(true);
+  // Default saat load/refresh: mode "day", weekend TETAP TAMPIL (konvensi
+  // profesional) dengan arsiran abu-abu netral tipis sebagai penanda hari
+  // non-kerja. "Mark weekends" (highlight kuat opsional) default OFF.
+  const [viewMode, setViewMode] = useState<ViewMode>("day");
+  const [config, setConfig] = useState<GanttConfig>(() => ({
+    ...getDefaultConfig("day"),
+    excludeWeekends: false,
+    markWeekends: false,
+  }));
+  const [markWeekends, setMarkWeekends] = useState(false);
   const [excludeWeekends, setExcludeWeekends] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAssignment, setEditingAssignment] = useState<AssignmentWithRelations | null>(null);

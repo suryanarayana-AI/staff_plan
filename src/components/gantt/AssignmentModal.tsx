@@ -20,17 +20,17 @@ const ASSIGNMENT_TYPES = [
   {
     value: "PROJECT", label: "Project",
     icon: <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21" /></svg>,
-    activeStyle: { borderColor: "#3b82f6", background: "#eff6ff", color: "#1d4ed8" } as React.CSSProperties,
+    color: { bg: "rgba(59, 130, 246, 0.45)", border: "#3b82f6", text: "#3b82f6" },
   },
   {
     value: "TRAINING", label: "Training",
     icon: <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342M6.75 15a.75.75 0 100-1.5.75.75 0 000 1.5zm0 0v-3.675A55.378 55.378 0 0112 8.443m-7.007 11.55A5.981 5.981 0 006.75 15.75v-1.5" /></svg>,
-    activeStyle: { borderColor: "#f59e0b", background: "#fffbeb", color: "#92400e" } as React.CSSProperties,
+    color: { bg: "rgba(245, 158, 11, 0.45)", border: "#f59e0b", text: "#f59e0b" },
   },
   {
     value: "PROJEKTPLANUNG", label: "Projektplanung",
     icon: <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z" /></svg>,
-    activeStyle: { borderColor: "#818cf8", background: "#eef2ff", color: "#3730a3" } as React.CSSProperties,
+    color: { bg: "rgba(99, 102, 241, 0.45)", border: "#6366f1", text: "#6366f1" },
   },
 ] as const;
 
@@ -140,15 +140,18 @@ export default function AssignmentModal({
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
         <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="modal-title"
           className="w-full max-w-lg rounded-2xl shadow-2xl mx-4"
-          style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}
+          style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
             <div className="flex items-center gap-2.5">
               {selectedType && (
-                <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                  type === "PROJECT" ? "bg-blue-100 text-blue-600" : type === "TRAINING" ? "bg-amber-100 text-amber-600" : "bg-indigo-100 text-indigo-600"
-                }`}>{selectedType.icon}</span>
+                <span
+                  className="flex h-8 w-8 items-center justify-center rounded-lg"
+                  style={{ backgroundColor: selectedType.color.bg, color: selectedType.color.border, border: `1.5px solid ${selectedType.color.border}` }}
+                >
+                  {selectedType.icon}
+                </span>
               )}
               <div>
                 <h3 id="modal-title" className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
@@ -188,7 +191,14 @@ export default function AssignmentModal({
                 {ASSIGNMENT_TYPES.map((t) => (
                   <button key={t.value} type="button" disabled={busy} onClick={() => setType(t.value)}
                     className="flex flex-col items-center gap-1 rounded-xl border-2 px-2 py-2.5 text-center transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                    style={type === t.value ? t.activeStyle : { borderColor: "var(--border)", color: "var(--text-secondary)", background: "var(--bg-elevated)" }}
+                    style={type === t.value ? {
+                      borderColor: t.color.border,
+                      backgroundColor: t.color.bg,
+                      color: t.color.text,
+                    } : {
+                      borderColor: "var(--border)",
+                      color: "var(--text-secondary)",
+                    }}
                   >
                     <span className="flex-shrink-0">{t.icon}</span>
                     <span className="text-[10px] font-semibold leading-tight">{t.label}</span>
@@ -196,7 +206,7 @@ export default function AssignmentModal({
                 ))}
               </div>
               {isEdit && type === "DAY_OFF" && (
-                <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-700/50 bg-amber-100 dark:bg-amber-900/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
                   <svg className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" /></svg>
                   <div className="leading-snug"><div className="font-semibold">Type lama: &quot;Day Off&quot;</div><div className="text-amber-700">Untuk entri baru, gunakan menu <strong>Izin / Leave</strong>.</div></div>
                 </div>
@@ -294,7 +304,7 @@ export default function AssignmentModal({
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label style={labelStyle}>Date Range</label>
-                <span className="text-xs font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+                <span className="text-xs font-medium text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-900/30 px-2 py-0.5 rounded-full">
                   {durationDays} {durationDays === 1 ? "day" : "days"}
                 </span>
               </div>
@@ -339,7 +349,7 @@ export default function AssignmentModal({
                   Cancel
                 </button>
                 <button type="submit" disabled={busy}
-                  className="h-9 rounded-lg bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center gap-2 shadow-sm shadow-blue-200"
+                  className="h-9 rounded-lg bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center gap-2"
                 >
                   {saving && <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" className="opacity-25" /><path fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" className="opacity-75" /></svg>}
                   {isEdit ? "Update" : "Create"}

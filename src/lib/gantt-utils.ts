@@ -509,16 +509,16 @@ export const ASSIGNMENT_COLORS: Record<string, { bg: string; border: string; tex
   // DAY_OFF is deprecated — kept here so existing bars still render with the
   // correct styling. New "not working" entries should be created via the Izin /
   // Leave modal instead (see LEAVE_COLORS below).
-  DAY_OFF: { bg: "#FEE2E2", border: "#EF4444", text: "#991B1B" },
-  TRAINING: { bg: "#FEF3C7", border: "#F59E0B", text: "#92400E" },
-  PROJEKTPLANUNG: { bg: "#E0E7FF", border: "#6366F1", text: "#3730A3" },
+  DAY_OFF:        { bg: "rgba(239, 68, 68, 0.18)",   border: "#EF4444", text: "#EF4444" },
+  TRAINING:       { bg: "rgba(245, 158, 11, 0.18)",  border: "#F59E0B", text: "#F59E0B" },
+  PROJEKTPLANUNG: { bg: "rgba(99, 102, 241, 0.18)",  border: "#6366F1", text: "#6366F1" },
 };
 
 export const LEAVE_COLORS: Record<string, { bg: string; border: string; text: string; label: string }> = {
-  SAKIT:        { bg: "rgba(251, 113, 133, 0.55)", border: "#F43F5E", text: "#881337", label: "Sakit" },
-  CUTI:         { bg: "rgba(56, 189, 248, 0.55)",  border: "#0EA5E9", text: "#0C4A6E", label: "Cuti" },
-  IZIN_PRIBADI: { bg: "rgba(251, 191, 36, 0.55)",  border: "#F59E0B", text: "#78350F", label: "Izin Pribadi" },
-  DINAS_LUAR:   { bg: "rgba(167, 139, 250, 0.55)", border: "#8B5CF6", text: "#4C1D95", label: "Dinas Luar" },
+  SAKIT:        { bg: "rgba(251, 113, 133, 0.45)", border: "#F43F5E", text: "#F43F5E", label: "Sakit" },
+  CUTI:         { bg: "rgba(56, 189, 248, 0.45)",  border: "#0EA5E9", text: "#0EA5E9", label: "Cuti" },
+  IZIN_PRIBADI: { bg: "rgba(251, 191, 36, 0.45)",  border: "#F59E0B", text: "#F59E0B", label: "Izin Pribadi" },
+  DINAS_LUAR:   { bg: "rgba(167, 139, 250, 0.45)", border: "#8B5CF6", text: "#8B5CF6", label: "Dinas Luar" },
 };
 
 // Workday window for proportional overlay rendering.

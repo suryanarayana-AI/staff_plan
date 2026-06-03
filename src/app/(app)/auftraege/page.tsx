@@ -418,22 +418,30 @@ export default function AuftraegePage() {
   // Background + className per baris (untuk DataTable rowBackground/rowClassName).
   const tintBg = (c: string, pct?: string) => `color-mix(in srgb, ${c} ${pct ?? "var(--row-tint-mix)"}, var(--bg-elevated))`;
   const rowBackground = useCallback((a: Auftrag, idx: number): string => {
-    if (a.id === focusedId) return tintBg("#f5a524", "calc(var(--row-tint-mix) + 20%)");
-    if (a.id === selectedId) return tintBg("#f5a524");
+    // Focused & selected: darkened version of row color (sama seperti hover tapi lebih kuat)
+    if (a.id === focusedId) return a.rowColor ? tintBg(a.rowColor) : "var(--bg-elevated)";
+    if (a.id === selectedId) return a.rowColor ? tintBg(a.rowColor) : "var(--bg-elevated)";
     if (a.rowColor) return tintBg(a.rowColor);
-    // webapp: baris non-warna = card polos (tanpa zebra).
     return "var(--bg-elevated)";
   }, [focusedId, selectedId]);
   const rowClassNameFn = useCallback((a: Auftrag): string => {
-    const ring = a.id === focusedId ? "ring-2 ring-inset ring-[#f5a524]"
-      : a.id === selectedId ? "ring-1 ring-inset ring-[#f5a524]/60" : "hover:brightness-95";
-    const border = a.id === focusedId ? "border-l-[3px] border-l-amber-500"
+    // focused: brightness-85 (lebih gelap dari hover brightness-95), tanpa border kuning
+    // selected: brightness-90 + border kiri amber sebagai penanda
+    const dim = a.id === focusedId
+      ? "brightness-85"
+      : a.id === selectedId
+      ? "brightness-90"
+      : "hover:brightness-95";
+    const border = a.id === focusedId
+      ? "border-l-[3px] border-l-[var(--text-primary)]/60"
+      : a.id === selectedId
+      ? "border-l-[3px] border-l-[#f5a524]"
       : isOvertime(a) ? "border-l-[3px] border-l-red-500"
       : isMissedDeadline(a) ? "border-l-[3px] border-l-red-400"
       : isDeadlineTomorrow(a) ? "border-l-[3px] border-l-amber-400"
       : isPiLate(a) ? "border-l-[3px] border-l-amber-300"
       : "border-l-[3px] border-l-transparent";
-    return `group ${ring} ${border}`;
+    return `group ${dim} ${border}`;
   }, [focusedId, selectedId]);
 
   // (Sort header di-handle DataTable via onSortChange → update sortField/Dir +

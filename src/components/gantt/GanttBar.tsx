@@ -7,7 +7,6 @@ import {
   dateToX, xToDate, snapToGrid, BAR_HEIGHT, getHeaderHeight,
   leaveHours, FULL_WORKDAY_HOURS,
   WORK_DAY_START_MIN, WORK_DAY_SPAN_MIN,
-  computeWeekendGaps,
 } from "@/lib/gantt-utils";
 
 export type RowLayout = { employeeId: string; top: number; height: number };
@@ -187,11 +186,18 @@ export default function GanttBar({
       const originalEnd = new Date(assignment.endDate);
 
       if (type === "move") {
-        const durationMs = originalEnd.getTime() - new Date(assignment.startDate).getTime();
-        const snappedEnd = new Date(rawStart.getTime() + durationMs);
+        // Pertahankan rentang dalam satuan KOLOM (hari kerja saat excludeWeekends,
+        // hari kalender saat tidak) memakai pemetaan dateToX/xToDate yang sama.
+        // Ini menjaga lebar bar tetap konstan dan ujung selalu mendarat di kolom
+        // hari-kerja nyata — bukan akhir pekan yang akan di-clamp & bikin bar
+        // "loncat / resize sendiri".
+        const spanX =
+          dateToX(new Date(assignment.endDate), config) -
+          dateToX(new Date(assignment.startDate), config);
+        const newEnd = xToDate(newX + spanX, config);
         const newEmployeeId = getEmployeeAtClientY(e.clientY) ?? undefined;
         onUpdate(
-          assignment.id, rawStart, snappedEnd,
+          assignment.id, rawStart, newEnd,
           newEmployeeId !== assignment.employeeId ? newEmployeeId : undefined
         );
       } else if (type === "resize-left") {
@@ -267,6 +273,12 @@ export default function GanttBar({
   // Smart notch — carve the bar visually at every partial-leave interval so
   // the assignment no longer looks continuous across the izin. Uses a
   // mask-image with alternating opaque/transparent stops in local-bar coords.
+  //
+  // CATATAN: bar TIDAK lagi di-notch di akhir pekan. Standar tool planning
+  // profesional (MS Project/TeamGantt): bar digambar utuh & menerus melewati
+  // weekend; weekend cukup diarsir tipis di belakang sebagai penanda, bukan
+  // memutus bar. Notch hanya untuk cuti parsial (izin) yang memang harus
+  // memotong bar.
   const dayCellWidth =
     config.viewMode === "day" || config.viewMode === "hour"
       ? config.dayWidth
@@ -277,7 +289,8 @@ export default function GanttBar({
     type Notch = { start: number; end: number };
     const notches: Notch[] = [];
 
-    // 1) Carve-out cuti parsial (partial-day leaves) — perilaku lama.
+    // Carve-out cuti parsial (partial-day leaves) — bar harus terlihat "putus"
+    // di jam izin. (Akhir pekan TIDAK di-notch — lihat catatan di atas.)
     for (const l of intersectingLeaves ?? []) {
       const hrs = leaveHours(l.startMinute, l.endMinute);
       if (hrs >= FULL_WORKDAY_HOURS) continue; // full-day leaves hide the bar differently — skip
@@ -289,18 +302,6 @@ export default function GanttBar({
       const s = Math.max(0, nx);
       const e = Math.min(curW, nx + nw);
       if (e > s) notches.push({ start: s, end: e });
-    }
-
-    // 2) Gap weekend — bar yang melewati Sabtu-Minggu "membelah diri" jadi
-    //    segmen terpisah (lanjut di Senin). Hanya dihitung saat IDLE supaya
-    //    sejajar dengan grid (saat drag, curX != dateToX(startDate) sehingga
-    //    gap bisa misalign; mask sementara dimatikan, recompute setelah drop).
-    if (!isDragging) {
-      for (const g of computeWeekendGaps(
-        new Date(assignment.startDate), new Date(assignment.endDate), config, barX, curW,
-      )) {
-        notches.push(g);
-      }
     }
 
     if (notches.length === 0) return undefined;

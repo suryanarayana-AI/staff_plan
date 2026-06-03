@@ -63,6 +63,10 @@ model Assignment {
   endDate     DateTime
   notes       String   @default("")
   deadlineMark String  @default("")
+  // Weekend-split: assignment yang melewati Sabtu-Minggu dipecah jadi beberapa
+  // baris (1 per run hari-kerja) yang berbagi splitGroupId yang sama. NULL =
+  // assignment tunggal biasa (tidak melewati weekend / belum dipecah).
+  splitGroupId String?
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -74,6 +78,7 @@ model Assignment {
   @@index([employeeId])
   @@index([projectId])
   @@index([startDate, endDate])
+  @@index([splitGroupId])
 }
 
 // ─── Leave / Izin ────────────────────────────

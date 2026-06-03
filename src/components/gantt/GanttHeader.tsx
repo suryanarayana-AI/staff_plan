@@ -47,6 +47,7 @@ export default function GanttHeader({ config }: Props) {
 
           if (today) { bg = "var(--today-bg)"; color = "var(--nav-active-text)"; fontWeight = "bold"; }
           else if (marked) { bg = "var(--weekend-bg)"; color = "var(--text-muted)"; fontWeight = "500"; }
+          // Weekend tanpa "Mark weekends": arsiran abu-abu netral tipis + label redup.
           else if (weekend) { bg = "var(--bg-subtle)"; color = "var(--text-muted)"; }
 
           return (
@@ -84,7 +85,7 @@ export default function GanttHeader({ config }: Props) {
                 style={{
                   width: config.dayWidth,
                   minWidth: config.dayWidth,
-                  background: weekend ? "var(--bg-subtle)" : "transparent",
+                  background: weekend ? (config.markWeekends ? "var(--weekend-bg)" : "var(--bg-subtle)") : "transparent",
                 }}
               >
                 {HOUR_LABELS.map((h, j) => (

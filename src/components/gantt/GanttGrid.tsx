@@ -223,6 +223,9 @@ export default function GanttGrid({
                 const marked = weekend && config.markWeekends;
                 const todayCol = isToday(d.date);
 
+                // Weekend selalu diberi arsiran abu-abu netral tipis (bg-subtle)
+                // sebagai penanda hari non-kerja — standar tool planning. Jika
+                // "Mark weekends" aktif, highlight lebih kuat (weekend-bg).
                 let bg = "transparent";
                 if (todayCol) bg = "var(--today-bg)";
                 else if (marked) bg = "var(--weekend-bg)";
