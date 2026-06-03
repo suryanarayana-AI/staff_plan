@@ -4,12 +4,11 @@ PRAGMA foreign_keys=OFF;
 CREATE TABLE "new_Auftrag" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "auftragNr" TEXT NOT NULL,
-    "projektId" TEXT NOT NULL DEFAULT '',
+    "projektNo" TEXT NOT NULL DEFAULT '',
     "projektort" TEXT NOT NULL DEFAULT '',
     "projektname" TEXT NOT NULL DEFAULT '',
     "adresse" TEXT NOT NULL DEFAULT '',
     "bereichsleitung" TEXT NOT NULL DEFAULT '',
-    "projektleitung" TEXT NOT NULL DEFAULT '',
     "prioritaet" TEXT NOT NULL DEFAULT 'normal',
     "projekttyp" TEXT NOT NULL DEFAULT 'Standardprojekt',
     "schwierigkeitsgrad" TEXT NOT NULL DEFAULT 'mittel',
@@ -65,7 +64,7 @@ CREATE TABLE "new_Auftrag" (
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "Auftrag_linkedProjectId_fkey" FOREIGN KEY ("linkedProjectId") REFERENCES "Project" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
-INSERT INTO "new_Auftrag" ("adresse", "aufnahmeBis", "aufnahmeVon", "auftragNr", "auftragPdfPath", "bemerkungen", "bereichsleitung", "besprechungACS", "besprechungMMU", "budget2D", "budget3D", "budgetBL", "budgetDS", "budgetMMU", "budgetPL", "cadSystem", "collum", "coordinator", "createdAt", "datenFromAsia", "datenToAsia", "datenabgabe", "farbmodus", "fixpunkte", "format", "hotlink", "hoursTotal", "id", "kelebihan", "linkedProjectId", "lod", "messverfahren", "piUploadedAt", "prioritaet", "projectInfoPdfPath", "projektId", "projektleitung", "projektname", "projektort", "projekttyp", "scanning", "schwierigkeitsgrad", "specialistAtap", "specialistFenster", "specialistPipa", "specialistStahl", "specialistTangga", "specialistUmgebung", "status", "tanggalMulai", "timeNeeded", "titelblat", "updatedAt", "video") SELECT "adresse", "aufnahmeBis", "aufnahmeVon", "auftragNr", "auftragPdfPath", "bemerkungen", "bereichsleitung", "besprechungACS", "besprechungMMU", "budget2D", "budget3D", "budgetBL", "budgetDS", "budgetMMU", "budgetPL", "cadSystem", "collum", "coordinator", "createdAt", "datenFromAsia", "datenToAsia", "datenabgabe", "farbmodus", "fixpunkte", "format", "hotlink", "hoursTotal", "id", "kelebihan", "linkedProjectId", "lod", "messverfahren", "piUploadedAt", "prioritaet", "projectInfoPdfPath", "projektId", "projektleitung", "projektname", "projektort", "projekttyp", "scanning", "schwierigkeitsgrad", "specialistAtap", "specialistFenster", "specialistPipa", "specialistStahl", "specialistTangga", "specialistUmgebung", "status", "tanggalMulai", "timeNeeded", "titelblat", "updatedAt", "video" FROM "Auftrag";
+INSERT INTO "new_Auftrag" ("adresse", "aufnahmeBis", "aufnahmeVon", "auftragNr", "auftragPdfPath", "bemerkungen", "bereichsleitung", "besprechungACS", "besprechungMMU", "budget2D", "budget3D", "budgetBL", "budgetDS", "budgetMMU", "budgetPL", "cadSystem", "collum", "coordinator", "createdAt", "datenFromAsia", "datenToAsia", "datenabgabe", "farbmodus", "fixpunkte", "format", "hotlink", "hoursTotal", "id", "kelebihan", "linkedProjectId", "lod", "messverfahren", "piUploadedAt", "prioritaet", "projectInfoPdfPath", "projektNo", "projektname", "projektort", "projekttyp", "scanning", "schwierigkeitsgrad", "specialistAtap", "specialistFenster", "specialistPipa", "specialistStahl", "specialistTangga", "specialistUmgebung", "status", "tanggalMulai", "timeNeeded", "titelblat", "updatedAt", "video") SELECT "adresse", "aufnahmeBis", "aufnahmeVon", "auftragNr", "auftragPdfPath", "bemerkungen", "bereichsleitung", "besprechungACS", "besprechungMMU", "budget2D", "budget3D", "budgetBL", "budgetDS", "budgetMMU", "budgetPL", "cadSystem", "collum", "coordinator", "createdAt", "datenFromAsia", "datenToAsia", "datenabgabe", "farbmodus", "fixpunkte", "format", "hotlink", "hoursTotal", "id", "kelebihan", "linkedProjectId", "lod", "messverfahren", "piUploadedAt", "prioritaet", "projectInfoPdfPath", "projektNo", "projektname", "projektort", "projekttyp", "scanning", "schwierigkeitsgrad", "specialistAtap", "specialistFenster", "specialistPipa", "specialistStahl", "specialistTangga", "specialistUmgebung", "status", "tanggalMulai", "timeNeeded", "titelblat", "updatedAt", "video" FROM "Auftrag";
 DROP TABLE "Auftrag";
 ALTER TABLE "new_Auftrag" RENAME TO "Auftrag";
 CREATE UNIQUE INDEX "Auftrag_auftragNr_key" ON "Auftrag"("auftragNr");

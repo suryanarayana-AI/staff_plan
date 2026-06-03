@@ -2,12 +2,11 @@
 CREATE TABLE "Auftrag" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "auftragNr" TEXT NOT NULL,
-    "projektId" TEXT NOT NULL DEFAULT '',
+    "projektNo" TEXT NOT NULL DEFAULT '',
     "projektort" TEXT NOT NULL DEFAULT '',
     "projektname" TEXT NOT NULL DEFAULT '',
     "adresse" TEXT NOT NULL DEFAULT '',
     "bereichsleitung" TEXT NOT NULL DEFAULT '',
-    "projektleitung" TEXT NOT NULL DEFAULT '',
     "prioritaet" TEXT NOT NULL DEFAULT 'normal',
     "projekttyp" TEXT NOT NULL DEFAULT 'Standardprojekt',
     "schwierigkeitsgrad" TEXT NOT NULL DEFAULT 'mittel',

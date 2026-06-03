@@ -36,13 +36,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     include: { linkedProject: true },
   });
 
-  // Auto-DELETE baris Auftrag (status=AUFTRAG) lain dengan projektId sama —
+  // Auto-DELETE baris Auftrag (status=AUFTRAG) lain dengan projektNo sama —
   // PI menggantikan Auftrag (fitur arsip dihapus; samakan dengan webapp).
   let deactivated = 0;
-  if (current.projektId) {
+  if (current.projektNo) {
     const result = await prisma.auftrag.deleteMany({
       where: {
-        projektId: current.projektId,
+        projektNo: current.projektNo,
         id: { not: id },
         status: "AUFTRAG",
       },

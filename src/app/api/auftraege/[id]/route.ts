@@ -19,8 +19,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const data: Record<string, unknown> = {};
 
   const stringFields = [
-    "auftragNr", "projektId", "projektort", "projektname", "adresse",
-    "bereichsleitung", "projektleitung", "prioritaet", "projekttyp",
+    "auftragNr", "projektNo", "projektort", "projektname", "adresse",
+    "bereichsleitung", "prioritaet", "projekttyp",
     "schwierigkeitsgrad", "messverfahren", "cadSystem", "coordinator",
     "format", "lod", "bemerkungen", "status",
     "titelblat", "hotlink",
@@ -39,7 +39,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   ];
   for (const f of intFields) { if (body[f] !== undefined) data[f] = Number(body[f]); }
 
-  const dateFields = ["aufnahmeVon", "aufnahmeBis", "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai"];
+  const dateFields = ["aufnahmeVon", "aufnahmeBis", "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai", "completedAt"];
   for (const f of dateFields) { if (body[f] !== undefined) data[f] = body[f] ? new Date(body[f]) : null; }
 
   if (body.video !== undefined) data.video = Boolean(body.video);

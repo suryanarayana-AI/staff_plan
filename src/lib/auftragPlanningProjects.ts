@@ -11,7 +11,7 @@ type AuftragForProject = Pick<
   Auftrag,
   | "id"
   | "auftragNr"
-  | "projektId"
+  | "projektNo"
   | "projektname"
   | "projektort"
   | "rowColor"
@@ -19,7 +19,6 @@ type AuftragForProject = Pick<
   | "linkedProjectId"
   | "coordinator"
   | "coordinatorManual"
-  | "projektleitung"
 >;
 
 const DEFAULT_PROJECT_COLOR = "#3B82F6";
@@ -36,12 +35,11 @@ function isPlaceholderName(value: string | null | undefined): boolean {
 function coordinatorOf(auftrag: AuftragForProject): string {
   if (!isPlaceholderName(auftrag.coordinatorManual)) return clean(auftrag.coordinatorManual);
   if (!isPlaceholderName(auftrag.coordinator)) return clean(auftrag.coordinator);
-  if (!isPlaceholderName(auftrag.projektleitung)) return clean(auftrag.projektleitung);
   return "";
 }
 
 function projectPayloadFromAuftrag(auftrag: AuftragForProject) {
-  const code = clean(auftrag.projektId) || clean(auftrag.auftragNr);
+  const code = clean(auftrag.projektNo) || clean(auftrag.auftragNr);
   const name = clean(auftrag.projektname) || clean(auftrag.projektort) || code;
 
   return {

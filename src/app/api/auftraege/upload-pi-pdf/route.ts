@@ -66,14 +66,14 @@ export async function POST(req: NextRequest) {
     }
     if (extracted.error) return NextResponse.json({ error: String(extracted.error) }, { status: 500 });
 
-    const projektId = (extracted.projektId as string) || "";
+    const projektNo = (extracted.projektNo as string) || "";
     const auftragNr = (extracted.auftragNr as string) || `PI_${Date.now()}`;
     const cleaned = Object.fromEntries(Object.entries(extracted).filter(([k]) => !k.startsWith("_")));
 
-    // ── 2. Match existing Auftraege by projektId ────────────────────────────
-    const existing = projektId
+    // ── 2. Match existing Auftraege by projektNo ────────────────────────────
+    const existing = projektNo
       ? await prisma.auftrag.findMany({
-          where: { projektId, status: { in: ["AUFTRAG", "PROJECT_INFO"] } },
+          where: { projektNo, status: { in: ["AUFTRAG", "PROJECT_INFO"] } },
           orderBy: { createdAt: "desc" },
         })
       : [];
@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
     } else {
       // No match — create a new PROJECT_INFO entry from extracted data.
       // rowColor di-alokasikan via pickUniqueColor (port webapp pattern):
-      // projektId baru → warna paling jauh perseptual dari existing.
+      // projektNo baru → warna paling jauh perseptual dari existing.
       const dateFields = ["aufnahmeVon", "aufnahmeBis", "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai"];
       const usedRows = await prisma.auftrag.findMany({
         where: { rowColor: { not: null } },
@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
       const used = usedRows.map((r) => r.rowColor!).filter(Boolean);
       const createData: Record<string, unknown> = {
         auftragNr,
-        projektId,
+        projektNo,
         projektname: cleaned.projektname || "",
         projektort:  cleaned.projektort  || "",
         status: "PROJECT_INFO",

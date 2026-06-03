@@ -363,13 +363,13 @@ def _fill_from_text(result, text):
         # → suffix sub-project _1 hilang → mismatch dengan parent.
         m = re.search(r"Projekt\s*ID\s*:?\s*(\d+(?:_\d+)+)", line, re.IGNORECASE)
         if m:
-            # projektId selalu di-update ke nilai terbaru (last-wins) karena
+            # projektNo selalu di-update ke nilai terbaru (last-wins) karena
             # header utama PDF biasanya muncul lebih awal, tapi referensi ke
             # project lain bisa muncul di mana saja. Kita ambil yang PERTAMA
             # muncul saja (first-wins) supaya tidak ter-overwrite oleh referensi
             # project lain di badan teks.
-            if not result.get("projektId"):
-                result["projektId"] = m.group(1)
+            if not result.get("projektNo"):
+                result["projektNo"] = m.group(1)
             if not result.get("auftragNr"):
                 result["auftragNr"] = m.group(1)
 

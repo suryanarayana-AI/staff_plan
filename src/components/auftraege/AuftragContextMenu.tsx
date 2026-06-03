@@ -178,7 +178,7 @@ export default function AuftragContextMenu({
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0 opacity-70">
             <path d="M8.5 1.5l2 2L4 10H2v-2L8.5 1.5z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
-          Edit auftrag
+          Edit project
         </button>
       )}
 

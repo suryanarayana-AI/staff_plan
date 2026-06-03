@@ -53,12 +53,11 @@ export async function POST(req: NextRequest) {
     //    coordinatorManual, ket, bemerkungen, rowColor) TIDAK di sini →
     //    preserved saat overwrite. ──────────────────────────────────────────
     const parserData: Record<string, unknown> = {
-      projektId: body.projektId || "",
+      projektNo: body.projektNo || "",
       projektort: body.projektort || "",
       projektname: body.projektname || "",
       adresse: body.adresse || "",
       bereichsleitung: body.bereichsleitung || "",
-      projektleitung: body.projektleitung || "",
       prioritaet: body.prioritaet || "normal",
       projekttyp: body.projekttyp || "Standardprojekt",
       schwierigkeitsgrad: body.schwierigkeitsgrad || "mittel",
@@ -104,15 +103,15 @@ export async function POST(req: NextRequest) {
     });
 
     // Helper: bila record yang disimpan adalah Project Info (docType=project_info)
-    // DAN punya projektId — hapus baris Auftrag (status=AUFTRAG) dengan projektId
+    // DAN punya projektNo — hapus baris Auftrag (status=AUFTRAG) dengan projektNo
     // sama. Disamakan dengan webapp: PI menggantikan Auftrag; fitur arsip dihapus.
     const isPI = (body.docType ?? "auftrag") === "project_info";
-    const projektId = body.projektId ? String(body.projektId) : "";
+    const projektNo = body.projektNo ? String(body.projektNo) : "";
     async function autoDeleteAuftragSiblings(): Promise<number> {
-      if (!isPI || !projektId) return 0;
+      if (!isPI || !projektNo) return 0;
       const res = await prisma.auftrag.deleteMany({
         where: {
-          projektId,
+          projektNo,
           status: "AUFTRAG",
           // jangan hapus diri sendiri kalau auftragNr-nya kebetulan sama
           NOT: { auftragNr: String(body.auftragNr) },
@@ -154,11 +153,11 @@ export async function POST(req: NextRequest) {
       status: body.status || "AUFTRAG",
     };
 
-    // Inheritance rowColor + coordinator dari sibling projektId yang sama —
+    // Inheritance rowColor + coordinator dari sibling projektNo yang sama —
     // hanya kalau incoming kosong (tidak override nilai user/parser).
-    if (projektId) {
+    if (projektNo) {
       const siblings = await prisma.auftrag.findMany({
-        where: { projektId },
+        where: { projektNo },
         orderBy: { createdAt: "asc" },
         select: { rowColor: true, coordinator: true },
       });
@@ -175,7 +174,7 @@ export async function POST(req: NextRequest) {
     }
 
     // ── Auto-allocate rowColor UNIK kalau masih null (port webapp pattern) ──
-    // Setelah sibling inheritance: kalau tidak ada match (projektId baru atau
+    // Setelah sibling inheritance: kalau tidak ada match (projektNo baru atau
     // belum ada warna ter-assign), alokasikan warna baru via farthest-point
     // sampling perseptual — supaya project numbers berbeda tidak bertabrakan
     // warnanya. Lihat lib/auftraege-colors.ts.
