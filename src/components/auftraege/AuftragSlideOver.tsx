@@ -21,52 +21,56 @@ import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/
 //   • Layout mode: auftrag (subset) | full | selesai berdasarkan status
 
 // ── Field definitions (port FIELD_GROUPS webapp) ───────────────────────────
-type FieldType = "text" | "number" | "date" | "textarea" | "readonly";
+type FieldType = "text" | "number" | "date" | "textarea" | "readonly" | "boolean";
 type FieldDef = [label: string, key: keyof Auftrag, type?: FieldType];
+type FieldGroup = { title: string; fields: FieldDef[] };
 
-const FIELD_GROUPS: Array<{ title: string; fields: FieldDef[] }> = [
+const FIELD_GROUPS: FieldGroup[] = [
   {
-    title: "Project Info",
+    title: "Info",
     fields: [
-      ["Auftrag No",      "auftragNr"],
-      ["Projekt ID",      "projektId"],
-      ["Nama Proyek",     "projektname"],
-      ["Ort / Lokasi",    "projektort"],
-      ["Bereichsleitung", "bereichsleitung"],
-      ["Format",          "format"],
+      ["Projekt No",      "projektNo"],
+      ["Projekt Name",     "projektname"],
     ],
   },
   {
-    title: "Tanggal & Schedule",
+    title: "",
     fields: [
-      ["To Bali",       "datenToAsia",   "date"],
-      ["Send",          "datenFromAsia", "date"],
-      ["To Customer",   "datenabgabe",   "date"],
-      ["Tanggal Mulai", "tanggalMulai",  "date"],
-      ["Overdate",      "overdateNote"],
+      ["Koordinator",     "coordinator"],
+      ["Titelblat",       "titelblat"],
     ],
   },
   {
     title: "Order",
     fields: [
-      ["Hours",           "hoursTotal",   "number"],
-      ["Collum",          "collum",       "number"],
-      ["Time Needed",     "timeNeeded",   "number"],
-      ["Kelebihan",       "kelebihan",    "number"],
-      ["Titelblat",       "titelblat"],
+      ["Format",          "format"],
+      ["Bereichsleitung", "bereichsleitung"],
+      ["Video",             "video", "boolean"],
       ["LOD",             "lod"],
       ["Hotlink",         "hotlink"],
-      ["Overtime",        "overtimeNote"],
-      ["Post Script",     "postScript",    "textarea"],
-      ["Highlight Info",  "highlightInfo", "textarea"],
     ],
   },
   {
-    title: "Koordinator",
+    title: "Date & Schedule",
     fields: [
-      ["Koordinator",     "coordinator"],
-      ["Koordinator Ex",  "coordinatorManual"],
-      ["Projektleitung",  "projektleitung"],
+      ["To Bali",       "datenToAsia",   "date"],
+      ["Send",          "datenFromAsia", "date"],
+      ["To Customer",   "datenabgabe",   "date"],
+      ["Hours",           "hoursTotal",   "number"],
+      ["Collum",          "collum",       "number"],
+      ["Tanggal Mulai", "tanggalMulai",  "date"],
+      ["Overdate",      "overdateNote"],
+      ["Overtime",        "overtimeNote"],
+      ["Time Needed",     "timeNeeded",   "number"],
+      ["Kelebihan",       "kelebihan",    "number"],
+    ],
+  },
+  {
+    title: "Lainnya",
+    fields: [
+      ["Post Script",     "postScript",    "textarea"],
+      ["Koordinat Ex",  "coordinatorManual"],
+      ["Highlight Info",  "highlightInfo", "textarea"],
     ],
   },
   {
@@ -89,27 +93,96 @@ const FIELD_GROUPS: Array<{ title: string; fields: FieldDef[] }> = [
     ],
   },
   {
-    title: "Tanggal Selesai",
+    title: "",
     fields: [
       ["Tanggal Selesai", "completedAt", "date"],
     ],
   },
 ];
 
-const ALL_FIELDS: FieldDef[] = FIELD_GROUPS.flatMap((g) => g.fields);
+const PROJECT_INFO_FIELD_GROUPS: FieldGroup[] = [
+  {
+    title: "Info",
+    fields: [
+      ["Projekt No", "projektNo"],
+      ["Projekt Name", "projektname"],
+    ],
+  },
+  {
+    title: "",
+    fields: [
+      ["Koordinator", "coordinator"],
+      ["Titelblat", "titelblat"],
+    ],
+  },
+  {
+    title: "Order",
+    fields: [
+      ["Format", "format"],
+      ["Bereichsleitung", "bereichsleitung"],
+      ["LOD", "lod"], 
+      ["Video", "video", "boolean"],
+    ],
+  },
+  {
+    title: "Date & Schedule",
+    fields: [
+      ["To Bali", "datenToAsia", "date"],
+      ["Send", "datenFromAsia", "date"],
+      ["To Customer", "datenabgabe", "date"],
+      ["Hours", "hoursTotal", "number"],
+      ["Collum", "collum", "number"],
+      ["Tanggal Mulai", "tanggalMulai", "date"],
+    ],
+  },
+  {
+    title: "",
+    fields: [
+      ["Overdate", "overdateNote"],
+      ["Overtime", "overtimeNote"],
+      ["Hotlink", "hotlink"],
+    ],
+  },
+  {
+    title: "Specialist",
+    fields: [
+      ["Atap", "specialistAtap"],
+      ["Jendela / Pintu", "specialistFenster"],
+      ["Umgebung", "specialistUmgebung"],
+      ["Tangga", "specialistTangga"],
+      ["Stahl", "specialistStahl"],
+      ["Pipa", "specialistPipa"],
+      ["Lantai", "specialistLantai"],
+    ],
+  },
+  {
+    title: "Catatan",
+    fields: [
+      ["Keterangan", "bemerkungen", "textarea"],
+    ],
+  },
+  {
+    title: "",
+    fields: [
+      ["Tanggal Selesai", "completedAt", "date"],
+    ],
+  },
+];
+
+const ALL_FIELDS: FieldDef[] = [
+  ...FIELD_GROUPS.flatMap((g) => g.fields),
+  ...PROJECT_INFO_FIELD_GROUPS.flatMap((g) => g.fields),
+];
 
 // Auftrag layout (mode AUFTRAG) — subset field sesuai AUFTRAG_COLUMNS webapp
 const AUFTRAG_FIELD_KEYS = new Set<string>([
-  "auftragNr", "projektId", "projektname", "projektort",
-  "format", "bereichsleitung",
+  "projektNo", "projektname",
+  "format", "bereichsleitung", "video",
   "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai",
   "hoursTotal", "collum", "timeNeeded", "kelebihan",
   "titelblat", "postScript", "highlightInfo",
   "coordinator", "coordinatorManual",
 ]);
-
-// Field yang exclusive Selesai mode
-const SELESAI_ONLY_KEYS = new Set<string>(["completedAt"]);
 
 export type LayoutMode = "auftrag" | "full" | "selesai";
 
@@ -119,10 +192,9 @@ function getGroupsForLayout(mode: LayoutMode) {
       .map((g) => ({ ...g, fields: g.fields.filter(([, k]) => AUFTRAG_FIELD_KEYS.has(String(k))) }))
       .filter((g) => g.fields.length > 0);
   }
-  // full / selesai = all fields, kecuali untuk full exclude completedAt
-  const exclude = mode === "selesai" ? new Set<string>() : SELESAI_ONLY_KEYS;
-  return FIELD_GROUPS
-    .map((g) => ({ ...g, fields: g.fields.filter(([, k]) => !exclude.has(String(k))) }))
+  const showCompletedAt = mode === "selesai";
+  return PROJECT_INFO_FIELD_GROUPS
+    .map((g) => ({ ...g, fields: g.fields.filter(([, k]) => showCompletedAt || k !== "completedAt") }))
     .filter((g) => g.fields.length > 0);
 }
 
@@ -224,6 +296,28 @@ function FieldInput({
       />
     );
   }
+  if (type === "boolean") {
+    const checked = value === "true";
+    return (
+      <button
+        type="button"
+        onClick={() => onChange(checked ? "false" : "true")}
+        className="inline-flex h-8 w-fit items-center gap-2 rounded-md border px-2.5 text-sm transition-colors"
+        style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }}
+      >
+        <span
+          className={`flex h-4 w-4 items-center justify-center rounded border ${checked ? "border-emerald-500 bg-emerald-500" : "border-gray-400"}`}
+        >
+          {checked && (
+            <svg className="h-3 w-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+            </svg>
+          )}
+        </span>
+        {checked ? "Ya" : "Tidak"}
+      </button>
+    );
+  }
   if (type === "date") {
     return (
       <input
@@ -249,6 +343,14 @@ function FieldInput({
 
 function FieldDisplay({ value, confidence, type }: { value: string; confidence?: string; type?: FieldType }) {
   const isLow = confidence === "low";
+  if (type === "boolean") {
+    const checked = value === "true";
+    return (
+      <div className={`text-sm py-1.5 ${checked ? "text-emerald-600" : "opacity-40"}`}>
+        {checked ? "Ya" : "Tidak"}
+      </div>
+    );
+  }
   const empty = !value || value === "-";
   const displayValue = type === "date" ? isoToDisplay(value) : value;
   return (
@@ -277,19 +379,20 @@ export default function AuftragSlideOver({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const confidenceJson = auftrag?.confidenceJson ?? "";
 
   // Parse confidence dari JSON string
   const confidence: Record<string, string> = useMemo(() => {
-    if (!auftrag?.confidenceJson) return {};
-    try { return JSON.parse(auftrag.confidenceJson); } catch { return {}; }
-  }, [auftrag?.confidenceJson]);
+    if (!confidenceJson) return {};
+    try { return JSON.parse(confidenceJson); } catch { return {}; }
+  }, [confidenceJson]);
 
   // Initial values snapshot — untuk diff PATCH & Cancel
   const initial: Record<string, string> = useMemo(() => {
     const o: Record<string, string> = { rowColor: auftrag?.rowColor ?? "" };
     if (auftrag) {
       for (const [, key] of ALL_FIELDS) {
-        const v = auftrag[key];
+        const v = key === "projektNo" && !auftrag.projektNo ? auftrag.auftragNr : auftrag[key];
         o[String(key)] = v == null ? "" : String(v);
       }
     }
@@ -299,6 +402,7 @@ export default function AuftragSlideOver({
   const [values, setValues] = useState<Record<string, string>>(initial);
 
   // Re-sync saat auftrag berubah (open new row, atau setelah save)
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (!editing) setValues(initial); }, [initial, editing]);
 
   // Esc untuk tutup
@@ -362,6 +466,8 @@ export default function AuftragSlideOver({
         const n = Number(values[k]);
         if (Number.isNaN(n)) { setError(`Field "${k}" harus angka`); return; }
         patch[k] = n;
+      } else if (type === "boolean") {
+        patch[k] = values[k] === "true";
       } else {
         patch[k] = values[k];
       }
@@ -405,13 +511,13 @@ export default function AuftragSlideOver({
         style={{ background: "var(--background)", borderLeft: "1px solid var(--border)" }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Edit Auftrag"
+        aria-label="Edit Project"
       >
         {/* Header */}
         <div className="shrink-0 px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: "var(--border)" }}>
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-widest opacity-50">
-              Edit Auftrag
+              Edit Project
             </div>
             <div className="text-sm font-medium truncate">
               <span className="font-mono opacity-70">{auftrag.auftragNr || "-"}</span>

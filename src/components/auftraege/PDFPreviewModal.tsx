@@ -18,11 +18,10 @@ import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 
 export type ExtractedAuftrag = {
   auftragNr?: string;
-  projektId?: string;
+  projektNo?: string;
   projektname?: string;
   projektort?: string;
   bereichsleitung?: string;
-  projektleitung?: string;
   coordinator?: string;
   format?: string;
   lod?: string;
@@ -81,11 +80,10 @@ type FieldDef = {
 // AuftragSlideOver, supaya user bisa langsung pilih saat review hasil parse.
 const PREVIEW_FIELDS: FieldDef[] = [
   { key: "auftragNr",       label: "Auftrag No",      type: "text" },
-  { key: "projektId",       label: "Projekt ID",      type: "text" },
+  { key: "projektNo",       label: "Projekt ID",      type: "text" },
   { key: "projektname",     label: "Nama Proyek",     type: "text" },
   { key: "projektort",      label: "Ort / Lokasi",    type: "text" },
   { key: "bereichsleitung", label: "Bereichsleitung", type: "text" },
-  { key: "projektleitung",  label: "Projektleitung",  type: "text" },
   { key: "coordinator",     label: "Coordinator",     type: "text" },
   { key: "format",          label: "Format",          type: "text" },
   { key: "lod",             label: "LOD",             type: "text" },
