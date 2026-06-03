@@ -40,7 +40,7 @@ type Props = {
 };
 
 export default function GanttGrid({
-  employees, assignmentsByEmployee, laneLayoutByEmployee, leavesByEmployee, config, rowHeights,
+  employees, projects, assignmentsByEmployee, laneLayoutByEmployee, leavesByEmployee, config, rowHeights,
   conflictIds, dragTargetEmployeeId,
   scrollTop, viewportHeight, gridContainerRef,
   onBarUpdate, onBarClick, onEmptyClick, onDragOverEmployee, onLeaveClick,
