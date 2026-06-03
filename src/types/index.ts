@@ -85,12 +85,11 @@ export type DragState = {
 export type Auftrag = {
   id: string;
   auftragNr: string;
-  projektId: string;
+  projektNo: string;
   projektort: string;
   projektname: string;
   adresse: string;
   bereichsleitung: string;
-  projektleitung: string;
   prioritaet: string;
   projekttyp: string;
   schwierigkeitsgrad: string;

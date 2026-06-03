@@ -40,7 +40,7 @@ import UndoRedoButtons from "@/components/auftraege/UndoRedoButtons";
 // Status workflow aligned dengan webapp (lihat webapp/web/src/lib/status.ts):
 //   AUFTRAG → PROJECT_INFO → READY → ON_PROCESS → NILAI_STAFF → SELESAI
 // Catatan: fitur arsip (AUFTRAG_INACTIVE) sudah dihapus — disamakan dengan
-// webapp. Saat Project Info untuk projektId yang sama disimpan, baris Auftrag
+// webapp. Saat Project Info untuk projektNo yang sama disimpan, baris Auftrag
 // langsung DIHAPUS (lihat /api/auftraege POST + /upload-pi-pdf).
 const TABS = [
   { key: "AUFTRAG",          label: "Auftrag"        },

@@ -13,7 +13,7 @@
  *     inheritance koordinator/warna + auto-archive ditangani server)
  *
  * Catatan: PI di-save dengan status PROJECT_INFO → server auto-archive Auftrag
- * induk (projektId sama) + inherit warna/koordinator. Konsisten dengan model
+ * induk (projektNo sama) + inherit warna/koordinator. Konsisten dengan model
  * staff_plan (1 row per auftragNr, status = stage workflow).
  */
 
@@ -36,10 +36,10 @@ type Entry = {
   error?: string;
   /** Warna baris yang dialokasikan untuk file ini. */
   rowColor?: string;
-  /** Kalau warna di-inherit dari project dengan projektId sama, simpan asalnya. */
+  /** Kalau warna di-inherit dari project dengan projektNo sama, simpan asalnya. */
   colorInheritedFrom?: string;
   /** Kalau koordinator di-inherit dari Auftrag matching, simpan info source-nya. */
-  koordinatorInheritedFrom?: { projektId: string; status: string; docType: string };
+  koordinatorInheritedFrom?: { projektNo: string; status: string; docType: string };
 };
 
 /** Info project existing di DB dengan projectNo/auftragNr sama — dipakai untuk
@@ -49,7 +49,7 @@ type DuplicateInfo = {
   status: string;
   projektname: string;
   coordinator: string;
-  projektId: string;
+  projektNo: string;
   rowColor: string | null;
 };
 
@@ -124,18 +124,18 @@ export default function ExtractModal({
   // sudah dialokasikan ke entry lain dalam batch ini. Pickup `pickUniqueColor`
   // pakai set ini supaya generated color benar-benar unik.
   const usedColorsRef = useRef<Set<string>>(new Set());
-  // projektId → rowColor — supaya 2 file di batch yang sama dengan projektId
+  // projektNo → rowColor — supaya 2 file di batch yang sama dengan projektNo
   // sama otomatis dapat warna yang sama (warna = identitas project lintas-doc).
   const projectColorMapRef = useRef<Map<string, string>>(new Map());
 
   // Daftar project existing di DB: auftragNr → info. Dipakai untuk:
   //   - Badge "⚠ AKAN DITIMPA" (real duplikat: auftragNr+docType sama)
-  //   - Inherit koordinator otomatis saat PI baru disimpan untuk projektId
+  //   - Inherit koordinator otomatis saat PI baru disimpan untuk projektNo
   //     yang sudah punya Auftrag berkoordinator.
   const [existingByNr, setExistingByNr] = useState<Map<string, DuplicateInfo>>(new Map());
-  // projektId → DuplicateInfo (pertama yang ditemukan dengan koord valid) —
+  // projektNo → DuplicateInfo (pertama yang ditemukan dengan koord valid) —
   // untuk inherit koord saat parsing PI baru.
-  const [existingByProjektId, setExistingByProjektId] = useState<Map<string, DuplicateInfo>>(new Map());
+  const [existingByprojektNo, setExistingByprojektNo] = useState<Map<string, DuplicateInfo>>(new Map());
 
   // ── Pre-fetch: warna terpakai + daftar Auftrag existing untuk duplicate
   //    detection + inheritance. cache:"no-store" supaya tidak menampilkan
@@ -149,7 +149,7 @@ export default function ExtractModal({
         if (!r.ok || cancelled) return;
         const arr = (await r.json()) as Array<{
           auftragNr: string; docType: string; status: string;
-          projektname: string; coordinator: string; projektId: string; rowColor: string | null;
+          projektname: string; coordinator: string; projektNo: string; rowColor: string | null;
         }>;
         if (cancelled) return;
         const used = new Set<string>();
@@ -162,15 +162,15 @@ export default function ExtractModal({
             status: a.status,
             projektname: a.projektname ?? "",
             coordinator: a.coordinator ?? "",
-            projektId: a.projektId ?? "",
+            projektNo: a.projektNo ?? "",
             rowColor: a.rowColor,
           };
           if (a.auftragNr) byNr.set(a.auftragNr, info);
-          if (a.projektId) {
-            const prev = byPid.get(a.projektId);
+          if (a.projektNo) {
+            const prev = byPid.get(a.projektNo);
             const prevHasKoord = !!(prev?.coordinator && prev.coordinator !== "");
             const curHasKoord = !!(info.coordinator && info.coordinator !== "");
-            if (!prev || (curHasKoord && !prevHasKoord)) byPid.set(a.projektId, info);
+            if (!prev || (curHasKoord && !prevHasKoord)) byPid.set(a.projektNo, info);
           }
         }
         // MERGE (bukan timpa): kalau ada file yang sudah dialokasikan warna
@@ -180,7 +180,7 @@ export default function ExtractModal({
         // "melupakan" warna batch tadi sehingga bisa dipakai ulang.
         for (const c of used) usedColorsRef.current.add(c);
         setExistingByNr(byNr);
-        setExistingByProjektId(byPid);
+        setExistingByprojektNo(byPid);
       } catch { /* biarkan kosong */ }
     })();
     return () => { cancelled = true; };
@@ -200,20 +200,20 @@ export default function ExtractModal({
 
   /**
    * Tentukan rowColor untuk parsed PDF:
-   *   1. Kalau projektId sudah ada di DB ATAU sudah dialokasikan untuk sibling
+   *   1. Kalau projektNo sudah ada di DB ATAU sudah dialokasikan untuk sibling
    *      di batch yang sama → inherit warnanya (identitas project konsisten).
    *   2. Kalau tidak ada match → allocate warna unik baru + catat ke map.
    *
    * Return { color, inheritedFrom } — inheritedFrom dipakai untuk badge UI.
    */
-  const resolveColor = useCallback((projektId: string): { color: string; inheritedFrom?: string } => {
-    const key = (projektId ?? "").trim();
+  const resolveColor = useCallback((projektNo: string): { color: string; inheritedFrom?: string } => {
+    const key = (projektNo ?? "").trim();
     if (key) {
-      // 1) Sibling sebatch dengan projektId sama.
+      // 1) Sibling sebatch dengan projektNo sama.
       const fromBatch = projectColorMapRef.current.get(key);
       if (fromBatch) return { color: fromBatch, inheritedFrom: key };
-      // 2) Project existing di DB dengan projektId sama (warna existing).
-      const fromDb = existingByProjektId.get(key);
+      // 2) Project existing di DB dengan projektNo sama (warna existing).
+      const fromDb = existingByprojektNo.get(key);
       if (fromDb?.rowColor) {
         projectColorMapRef.current.set(key, fromDb.rowColor);
         return { color: fromDb.rowColor, inheritedFrom: key };
@@ -223,7 +223,7 @@ export default function ExtractModal({
     const color = allocateColor();
     if (key) projectColorMapRef.current.set(key, color);
     return { color };
-  }, [allocateColor, existingByProjektId]);
+  }, [allocateColor, existingByprojektNo]);
   // Laporan hasil simpan terakhir — ditampilkan di modal sampai user tutup
   // (kalau ada warnings/skipped/error, modal sengaja TIDAK auto-close).
   const [savedReport, setSavedReport] = useState<{
@@ -250,22 +250,22 @@ export default function ExtractModal({
         Object.entries(extracted as Extracted).filter(([k]) => !k.startsWith("_")),
       );
 
-      // Resolve warna baris untuk file ini. Kalau projektId di-parse → coba
+      // Resolve warna baris untuk file ini. Kalau projektNo di-parse → coba
       // inherit dari sibling sebatch / project DB; kalau tidak → allocate unik.
-      const projektId = String(cleaned.projektId ?? "");
-      const { color, inheritedFrom } = resolveColor(projektId);
+      const projektNo = String(cleaned.projektNo ?? "");
+      const { color, inheritedFrom } = resolveColor(projektNo);
 
       // Inheritance koord: kalau file ini PI (default docType auftrag, tapi user
-      // bisa toggle) dan ada Auftrag DB dengan projektId sama yang berkoord,
+      // bisa toggle) dan ada Auftrag DB dengan projektNo sama yang berkoord,
       // simpan info source-nya untuk badge. Pewarisan nilai sebenarnya juga di
       // server (bulk route), tapi badge UI memberi tahu user up-front.
       let koordinatorInheritedFrom: Entry["koordinatorInheritedFrom"];
-      const dbSibling = projektId ? existingByProjektId.get(projektId) : undefined;
+      const dbSibling = projektNo ? existingByprojektNo.get(projektNo) : undefined;
       if (dbSibling && dbSibling.coordinator && dbSibling.coordinator !== "") {
         if (!cleaned.coordinator || cleaned.coordinator === "" || cleaned.coordinator === "-") {
           cleaned.coordinator = dbSibling.coordinator;
           koordinatorInheritedFrom = {
-            projektId,
+            projektNo,
             status: dbSibling.status,
             docType: dbSibling.docType,
           };
@@ -282,7 +282,7 @@ export default function ExtractModal({
     } catch (err) {
       setEntries((prev) => prev.map((e) => e.id === entry.id ? { ...e, state: "error", error: (err as Error).message } : e));
     }
-  }, [resolveColor, existingByProjektId]);
+  }, [resolveColor, existingByprojektNo]);
 
   const addFiles = useCallback((files: FileList | File[]) => {
     const pdfs = Array.from(files).filter((f) => f.name.toLowerCase().endsWith(".pdf"));
@@ -319,8 +319,8 @@ export default function ExtractModal({
         if (e.id !== id) return e;
         releaseColor(e.rowColor);
         usedColorsRef.current.add(newColor.toUpperCase());
-        // Sinkronkan ke batch map juga (kalau punya projektId).
-        const pid = String(e.data?.projektId ?? "").trim();
+        // Sinkronkan ke batch map juga (kalau punya projektNo).
+        const pid = String(e.data?.projektNo ?? "").trim();
         if (pid) projectColorMapRef.current.set(pid, newColor);
         return { ...e, rowColor: newColor, colorInheritedFrom: undefined };
       }),
@@ -335,7 +335,7 @@ export default function ExtractModal({
         releaseColor(e.rowColor);
         const next = pickUniqueColor(usedColorsRef.current);
         usedColorsRef.current.add(next.toUpperCase());
-        const pid = String(e.data?.projektId ?? "").trim();
+        const pid = String(e.data?.projektNo ?? "").trim();
         if (pid) projectColorMapRef.current.set(pid, next);
         return { ...e, rowColor: next, colorInheritedFrom: undefined };
       }),
@@ -630,7 +630,7 @@ export default function ExtractModal({
                     {/* Badge "↪ koord" — koordinator di-inherit dari Auftrag existing */}
                     {e.state === "done" && e.koordinatorInheritedFrom && (
                       <span
-                        title={`Koordinator mengikuti ${e.koordinatorInheritedFrom.docType.toUpperCase()} dengan projektId ${e.koordinatorInheritedFrom.projektId} (status ${e.koordinatorInheritedFrom.status})`}
+                        title={`Koordinator mengikuti ${e.koordinatorInheritedFrom.docType.toUpperCase()} dengan projektNo ${e.koordinatorInheritedFrom.projektNo} (status ${e.koordinatorInheritedFrom.status})`}
                         className="text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white border border-emerald-700 whitespace-nowrap shrink-0 cursor-help font-medium"
                       >↪ koord</span>
                     )}
@@ -676,7 +676,7 @@ export default function ExtractModal({
                       }`}
                       style={{ color: isRealDuplicate ? "var(--text-primary)" : "var(--text-secondary)" }}
                     >
-                      <span className="font-mono font-semibold">{String(d.auftragNr || d.projektId || "—")}</span>
+                      <span className="font-mono font-semibold">{String(d.auftragNr || d.projektNo || "—")}</span>
                       <span>{String(d.projektname || "— tanpa nama —")}</span>
                       {!!d.format && <span>· {String(d.format)}</span>}
                       {!!d.hoursTotal && <span>· {String(d.hoursTotal)}h</span>}

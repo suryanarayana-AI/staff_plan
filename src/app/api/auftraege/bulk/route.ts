@@ -2,15 +2,15 @@
  * POST /api/auftraege/bulk
  *   → Simpan banyak hasil extract dalam satu transaksi atomic, dengan:
  *      - dedup auftragNr+docType dalam satu batch (last-wins + peringatan)
- *      - skip baris Auftrag yang langsung digantikan PI (nomor projektId sama
+ *      - skip baris Auftrag yang langsung digantikan PI (nomor projektNo sama
  *        dalam batch yang sama)
  *      - tolak item tanpa auftragNr
  *      - retry pada SQLITE_BUSY
- *      - auto-DELETE baris Auftrag (status=AUFTRAG) yang projektId-nya muncul
+ *      - auto-DELETE baris Auftrag (status=AUFTRAG) yang projektNo-nya muncul
  *        sebagai PI di batch ini (fitur arsip dihapus; samakan dengan webapp)
  *      - laporan jujur: created / updated / deleted / skipped / warnings
  *
- * Body: { items: [{ filename, data: { auftragNr, projektId, docType, ... } }] }
+ * Body: { items: [{ filename, data: { auftragNr, projektNo, docType, ... } }] }
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -45,8 +45,8 @@ function hasNr(no: string): boolean {
 // (parser tidak mengekstrak field ini).
 
 const PARSER_STR_FIELDS = [
-  "projektId", "projektort", "projektname", "adresse",
-  "bereichsleitung", "projektleitung",
+  "projektNo", "projektort", "projektname", "adresse",
+  "bereichsleitung",
   "prioritaet", "projekttyp", "schwierigkeitsgrad",
   "messverfahren", "cadSystem", "format", "lod",
   "titelblat",
@@ -168,24 +168,24 @@ export async function POST(req: NextRequest) {
   const skipped: SkippedItem[] = [];
   const warnings: string[] = [];
 
-  // projektId milik PI valid di batch — dipakai untuk: (a) skip Auftrag sebatch
+  // projektNo milik PI valid di batch — dipakai untuk: (a) skip Auftrag sebatch
   // yang akan langsung digantikan PI, (b) auto-delete Auftrag existing.
-  const piProjektIds = new Set(
+  const piprojektNos = new Set(
     body.items
       .filter((it) => s(it.data?.docType, "auftrag") === "project_info")
-      .map((it) => s(it.data?.projektId))
+      .map((it) => s(it.data?.projektNo))
       .filter((p) => p && p.trim() !== "")
   );
 
   // ── Normalisasi & validasi ─────────────────────────────────────────────────
-  type Kept = { it: Item; d: Record<string, unknown>; docType: string; auftragNr: string; projektId: string };
+  type Kept = { it: Item; d: Record<string, unknown>; docType: string; auftragNr: string; projektNo: string };
   const keptMap = new Map<string, Kept>(); // key: auftragNr|docType (last-wins)
 
   for (const it of body.items) {
     const d = it.data ?? {};
     const docType = s(d.docType, "auftrag");
     const auftragNr = s(d.auftragNr);
-    const projektId = s(d.projektId);
+    const projektNo = s(d.projektNo);
 
     if (!hasNr(auftragNr)) {
       skipped.push({
@@ -196,11 +196,11 @@ export async function POST(req: NextRequest) {
       continue;
     }
     // Auftrag yang langsung digantikan PI sebatch → tidak perlu disimpan.
-    if (docType === "auftrag" && projektId && piProjektIds.has(projektId)) {
+    if (docType === "auftrag" && projektNo && piprojektNos.has(projektNo)) {
       skipped.push({
         filename: it.filename ?? "",
         auftragNr,
-        reason: "Auftrag dilewati — Project Info untuk projektId ini ada di batch yang sama (Auftrag otomatis digantikan)",
+        reason: "Auftrag dilewati — Project Info untuk projektNo ini ada di batch yang sama (Auftrag otomatis digantikan)",
       });
       continue;
     }
@@ -211,7 +211,7 @@ export async function POST(req: NextRequest) {
         `Auftrag ${auftragNr} (${docType === "project_info" ? "Project Info" : "Auftrag"}) muncul di beberapa file dalam satu upload: "${prev.it.filename ?? "?"}" dan "${it.filename ?? "?"}" — hanya file terakhir yang disimpan.`
       );
     }
-    keptMap.set(key, { it, d, docType, auftragNr, projektId });
+    keptMap.set(key, { it, d, docType, auftragNr, projektNo });
   }
 
   const kept = [...keptMap.values()];
@@ -226,22 +226,22 @@ export async function POST(req: NextRequest) {
   const existingByNr = new Map(existing.map((e) => [e.auftragNr, e]));
 
   // ── Inheritance lookup: PI baru mewarisi rowColor + coordinator dari
-  //    sibling (Auftrag) dengan projektId sama. Capture SEBELUM auto-delete.
+  //    sibling (Auftrag) dengan projektNo sama. Capture SEBELUM auto-delete.
   //    Port dari logic POST single-item /api/auftraege.
-  const piProjektIdsForCreate = new Set(
+  const piprojektNosForCreate = new Set(
     kept
-      .filter((k) => k.docType === "project_info" && !existingByNr.has(k.auftragNr) && k.projektId)
-      .map((k) => k.projektId)
+      .filter((k) => k.docType === "project_info" && !existingByNr.has(k.auftragNr) && k.projektNo)
+      .map((k) => k.projektNo)
   );
   const inheritMap = new Map<string, { rowColor: string | null; coordinator: string }>();
-  if (piProjektIdsForCreate.size > 0) {
+  if (piprojektNosForCreate.size > 0) {
     const siblings = await prisma.auftrag.findMany({
-      where: { projektId: { in: [...piProjektIdsForCreate] } },
+      where: { projektNo: { in: [...piprojektNosForCreate] } },
       orderBy: { createdAt: "asc" },
-      select: { projektId: true, rowColor: true, coordinator: true },
+      select: { projektNo: true, rowColor: true, coordinator: true },
     });
     for (const s of siblings) {
-      const pid = s.projektId;
+      const pid = s.projektNo;
       const cur = inheritMap.get(pid);
       // Pilih nilai pertama yang non-empty (FIFO by createdAt).
       const nextColor = cur?.rowColor || s.rowColor || null;
@@ -293,8 +293,8 @@ export async function POST(req: NextRequest) {
     // Inheritance untuk PI baru: rowColor + coordinator dari sibling Auftrag
     // (kalau incoming kosong) supaya identitas project konsisten setelah
     // Auftrag-nya dihapus oleh auto-delete.
-    if (k.docType === "project_info" && k.projektId) {
-      const inh = inheritMap.get(k.projektId);
+    if (k.docType === "project_info" && k.projektNo) {
+      const inh = inheritMap.get(k.projektNo);
       if (inh) {
         if (!uf.rowColor && inh.rowColor) uf.rowColor = inh.rowColor;
         if ((!uf.coordinator || uf.coordinator === "") && inh.coordinator) {
@@ -322,14 +322,14 @@ export async function POST(req: NextRequest) {
         ? prisma.auftrag.update({ where: { id: p.id }, data: p.data as Prisma.AuftragUpdateInput })
         : prisma.auftrag.create({ data: p.data as Prisma.AuftragCreateInput })
     );
-    // Auto-delete Auftrag (status=AUFTRAG) untuk projektId yang baru PI-nya
+    // Auto-delete Auftrag (status=AUFTRAG) untuk projektNo yang baru PI-nya
     // disimpan — di dalam transaksi sama → atomic.
-    if (piProjektIds.size > 0) {
+    if (piprojektNos.size > 0) {
       ops.push(
         prisma.auftrag.deleteMany({
           where: {
             status: "AUFTRAG",
-            projektId: { in: [...piProjektIds] },
+            projektNo: { in: [...piprojektNos] },
           },
         })
       );
@@ -343,7 +343,7 @@ export async function POST(req: NextRequest) {
   const savedRows: { id: string; auftragNr: string; kind: "create" | "update" }[] = [];
   try {
     const results = await runTxnWithRetry(buildOps);
-    if (piProjektIds.size > 0) {
+    if (piprojektNos.size > 0) {
       const last = results[results.length - 1] as { count?: number } | undefined;
       deleted = last?.count ?? 0;
     }
