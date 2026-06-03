@@ -55,6 +55,31 @@ type DuplicateInfo = {
 
 type FieldDef = { key: string; label: string; type: "text" | "number" | "date" | "combobox" | "boolean"; options?: readonly string[] };
 
+
+// Helper status auftrag - tidak ditimpa
+const PROTECTED_AUFTRAG_STATUSES = new Set([
+  "PROJECT_INFO",
+  "READY",
+  "ON_PROCESS",
+  "NILAI_STAFF",
+  "SELESAI",
+]);
+
+function isProtectedExistingAuftrag(
+  docType: "auftrag" | "project_info",
+  dup?: DuplicateInfo,
+): boolean {
+  // Hanya berlaku saat user upload sebagai Auftrag.
+  // Kalau Auftrag dengan nomor yang sama sudah berada di proses lanjutan,
+  // file ini hanya menjadi informasi, tidak boleh menimpa data existing.
+  return (
+    docType === "auftrag" &&
+    !!dup &&
+    PROTECTED_AUFTRAG_STATUSES.has(dup.status)
+  );
+}
+
+
 /**
  * Derive field preview extract LANGSUNG dari config kolom tabel
  * (AUFTRAG_COLUMNS / PROJECT_INFO_COLUMNS) — sama persis dengan webapp
@@ -381,7 +406,24 @@ export default function ExtractModal({
     onClose();
   }
 
-  const doneEntries = entries.filter((e) => e.state === "done" && e.data);
+  // const doneEntries = entries.filter((e) => e.state === "done" && e.data);
+  function shouldSkipSave(e: Entry): boolean {
+    if (e.state !== "done" || !e.data) return true;
+
+    const nr = String(e.data.auftragNr ?? "");
+    const dup = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
+
+    return isProtectedExistingAuftrag(e.docType, dup);
+  }
+
+  const doneEntries = entries.filter(
+    (e) => e.state === "done" && e.data && !shouldSkipSave(e)
+  );
+
+  const protectedEntries = entries.filter(
+    (e) => e.state === "done" && e.data && shouldSkipSave(e)
+  );
+
   const parsingCount = entries.filter((e) => e.state === "parsing").length;
 
   /** Set warna terpakai (DB + entry lain) yang harus di-disable di picker entry
@@ -576,10 +618,23 @@ export default function ExtractModal({
               // (auto-delete di server). Webapp-pattern.
               const nr = String(d.auftragNr ?? "");
               const dup = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
+
+              // Data existing yang sudah masuk proses lanjutan tidak boleh ditimpa.
+              const isProtectedExisting = isProtectedExistingAuftrag(e.docType, dup);
+
+              // Duplikat real lama tetap bisa kamu pakai untuk kondisi visual,
+              // tapi nanti kita pisahkan antara "akan ditimpa" dan "hanya info".
               const isRealDuplicate = !!dup && dup.docType === e.docType;
+
               return (
                 <div key={e.id} className="rounded-lg border overflow-hidden"
-                  style={{ borderColor: isRealDuplicate && e.state === "done" ? "rgb(252 211 77 / 0.6)" : "var(--border)" }}
+                  // style={{ borderColor: isRealDuplicate && e.state === "done" ? "rgb(252 211 77 / 0.6)" : "var(--border)" }}
+                  style={{
+                    borderColor:
+                      e.state === "done" && (isRealDuplicate || isProtectedExisting)
+                        ? "rgb(252 211 77 / 0.6)"
+                        : "var(--border)",
+                  }}
                 >
                   {/* Header card — klik di mana saja (saat done) untuk expand/
                       collapse, seperti webapp. Anak interaktif (swatch, select,
@@ -587,7 +642,8 @@ export default function ExtractModal({
                       Bg per-state (webapp): done→emerald, error→red, lain→card. */}
                   <div
                     className={`flex items-center gap-2 px-3 py-2 ${
-                      e.state === "done" && isRealDuplicate ? "cursor-pointer select-none bg-amber-50 dark:bg-amber-900/20"
+                      e.state === "done" && (isRealDuplicate || isProtectedExisting)
+                        ? "cursor-pointer select-none bg-amber-50 dark:bg-amber-900/20"
                       : e.state === "done"  ? "cursor-pointer select-none bg-emerald-50 dark:bg-emerald-900/20"
                       : e.state === "error" ? "bg-red-50 dark:bg-red-900/20"
                       : "bg-[var(--card)]"
@@ -634,13 +690,26 @@ export default function ExtractModal({
                         className="text-[10px] px-1 py-0.5 rounded bg-emerald-600 text-white border border-emerald-700 whitespace-nowrap shrink-0 cursor-help font-medium"
                       >↪ koord</span>
                     )}
-                    {/* Badge "⚠ AKAN DITIMPA" — duplikat real (auftragNr + docType sama) */}
-                    {e.state === "done" && isRealDuplicate && (
+
+                    {/* Badge duplicate/protected */}
+                    {e.state === "done" && dup && (isRealDuplicate || isProtectedExisting) && (
                       <span
-                        title={`Auftrag "${nr}" SUDAH ADA di status ${dup!.status} (${dup!.projektname}). Save akan MENIMPA data lama dengan hasil parsing baru; user edits (koord, ket, status) tetap utuh.`}
-                        className="text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 cursor-help bg-amber-500 text-white border-amber-600 font-semibold"
-                      >⚠ AKAN DITIMPA</span>
+                        title={
+                          isProtectedExisting
+                            ? `Auftrag "${nr}" sudah ada di status ${dup.status} (${dup.projektname}). File ini tidak akan disimpan agar data proses berjalan tidak tertimpa.`
+                            : `Auftrag "${nr}" sudah ada di status ${dup.status} (${dup.projektname}). Save akan memperbarui data existing.`
+                        }
+                        className={[
+                          "text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 cursor-help font-semibold",
+                          isProtectedExisting
+                            ? "bg-amber-500 text-white border-amber-600"
+                            : "bg-orange-500 text-white border-orange-600",
+                        ].join(" ")}
+                      >
+                        {isProtectedExisting ? "⚠ SUDAH ADA" : "⚠ AKAN UPDATE"}
+                      </span>
                     )}
+
                     {e.state === "parsing" && <span className="text-[11px] text-blue-500">⚙ parsing…</span>}
                     {e.state === "error" && <span className="text-[11px] text-red-500" title={e.error}>✕ {e.error}</span>}
                     {e.state === "done" && (
@@ -670,11 +739,16 @@ export default function ExtractModal({
                   {e.state === "done" && !isExpanded && (
                     <div
                       className={`px-3 pb-2 text-[11px] flex flex-wrap gap-x-3 gap-y-0.5 ${
-                        isRealDuplicate
+                        isRealDuplicate || isProtectedExisting
                           ? "bg-amber-50 dark:bg-amber-900/20"
                           : "bg-emerald-50 dark:bg-emerald-900/20"
                       }`}
-                      style={{ color: isRealDuplicate ? "var(--text-primary)" : "var(--text-secondary)" }}
+                      style={{
+                        color:
+                          isRealDuplicate || isProtectedExisting
+                            ? "var(--text-primary)"
+                            : "var(--text-secondary)",
+                      }}
                     >
                       <span className="font-mono font-semibold">{String(d.auftragNr || d.projektNo || "—")}</span>
                       <span>{String(d.projektname || "— tanpa nama —")}</span>
@@ -687,18 +761,25 @@ export default function ExtractModal({
                       (auftragNr + docType sama). Port webapp ExtractPDFModal:
                       jelaskan save akan menimpa, user edits tetap utuh, klik header
                       untuk edit / ✕ untuk skip. */}
-                  {e.state === "done" && !isExpanded && isRealDuplicate && dup && (
+
+                  {e.state === "done" && !isExpanded && dup && (isRealDuplicate || isProtectedExisting) && (
                     <div className="px-3 py-2.5 text-[11px] border-t bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30 text-amber-950 dark:text-amber-200">
                       <div className="font-semibold mb-1 text-amber-800 dark:text-amber-300">
-                        ⚠ Auftrag {String(d.auftragNr)} sudah ada ({dup.status}) — akan ditimpa
+                        ⚠ Auftrag {String(d.auftragNr)} sudah ada ({dup.status})
                       </div>
-                      <div className="leading-relaxed text-amber-900 dark:text-amber-200/90">
-                        Save akan <strong>menimpa</strong> data lama dengan hasil parsing terbaru
-                        (field dari PDF: nama, tanggal, format, jam, LOD, dst.).
-                        User edits seperti <strong>koordinator, keterangan, warna, specialist</strong> dan
-                        field manual lainnya <strong>tetap utuh</strong>.
-                        Klik &quot;▼ edit&quot; untuk lihat / edit detail, atau ✕ untuk skip file ini.
-                      </div>
+
+                      {isProtectedExisting ? (
+                        <div className="leading-relaxed text-amber-900 dark:text-amber-200/90">
+                          Data Auftrag ini sudah berada di proses <strong>{dup.status}</strong>, sehingga file ini
+                          <strong> tidak akan disimpan</strong> dan data existing tidak akan ditimpa.
+                          Klik ✕ untuk menghapus file ini dari daftar upload.
+                        </div>
+                      ) : (
+                        <div className="leading-relaxed text-amber-900 dark:text-amber-200/90">
+                          Data Auftrag ini sudah ada dan masih bisa diperbarui dari hasil parsing terbaru.
+                          Klik &quot;▼ edit&quot; untuk lihat / edit detail, atau ✕ untuk skip file ini.
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -837,14 +918,20 @@ export default function ExtractModal({
           {/* Footer */}
           <div className="flex items-center justify-between px-5 py-3 border-t shrink-0" style={{ borderColor: "var(--border)" }}>
             <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-              {doneEntries.length > 0 ? `${doneEntries.length} siap disimpan` : "Belum ada file"}
+              {doneEntries.length > 0
+                ? `${doneEntries.length} siap disimpan${protectedEntries.length ? `, ${protectedEntries.length} dilewati` : ""}`
+                : protectedEntries.length > 0
+                  ? `${protectedEntries.length} dilewati`
+                  : "Belum ada file"}
               {parsingCount > 0 && ` · ${parsingCount} parsing…`}
             </span>
             <div className="flex gap-2">
               <button onClick={handleClose} disabled={saving}
                 className="px-3 py-1.5 rounded-md text-sm hover:bg-[var(--nav-hover-bg)] disabled:opacity-50"
                 style={{ color: "var(--text-secondary)" }}>Tutup</button>
-              <button onClick={saveAll} disabled={saving || doneEntries.length === 0 || parsingCount > 0}
+              <button
+                onClick={saveAll}
+                disabled={saving || doneEntries.length === 0 || parsingCount > 0}
                 className="px-4 py-1.5 rounded-md bg-[#f5a524] text-black text-sm font-medium disabled:opacity-40">
                 {saving ? "Menyimpan…" : `Simpan ${doneEntries.length || ""}`}
               </button>

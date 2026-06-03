@@ -18,6 +18,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireWriter, getCurrentUser } from "@/lib/authz";
 import { publish } from "@/lib/eventBus";
+import { AUFTRAG_COLUMNS, PROJECT_INFO_COLUMNS } from "@/lib/auftragColumns";
 
 export const runtime = "nodejs";
 
@@ -31,9 +32,43 @@ function n(v: unknown, dflt = 0): number {
   if (typeof v === "string" && v.trim() !== "" && !isNaN(Number(v))) return Number(v);
   return dflt;
 }
+function b(v: unknown, dflt = false): boolean {
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return v !== 0;
+  if (typeof v === "string") {
+    const t = v.trim().toLowerCase();
+    if (["1", "true", "yes", "ya", "y"].includes(t)) return true;
+    if (["0", "false", "no", "tidak", "n", ""].includes(t)) return false;
+  }
+  return dflt;
+}
+function has(d: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(d, key);
+}
 function hasNr(no: string): boolean {
   const t = no.trim();
   return t !== "" && t !== "-";
+}
+function normalizeDocType(v: unknown): "auftrag" | "project_info" {
+  return v === "project_info" ? "project_info" : "auftrag";
+}
+function parseDateValue(v: unknown): Date | null | undefined {
+  if (v === null) return null;
+  if (typeof v === "string" && v.trim() === "") return null;
+  if (!v) return undefined;
+  const dt = v instanceof Date ? v : new Date(v as string);
+  return isNaN(dt.getTime()) ? undefined : dt;
+}
+function confidenceJson(d: Record<string, unknown>): string | undefined {
+  if (typeof d.confidenceJson === "string") return d.confidenceJson;
+  if (d.confidence && typeof d.confidence === "object") {
+    try {
+      return JSON.stringify(d.confidence);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 // ── Pembagian parser-controlled vs user-curated (samakan webapp bulk route) ──
@@ -63,23 +98,56 @@ const PARSER_DATE_FIELDS = [
 ] as const;
 
 /** Field hasil parser PDF — DI-TIMPA saat update (upsert). */
+const EXTRACT_FIELD_TYPES = new Map(
+  [...AUFTRAG_COLUMNS, ...PROJECT_INFO_COLUMNS].map((c) => [
+    String(c.key),
+    c.type ?? "text",
+  ]),
+);
+
+function extractModalFields(d: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+
+  for (const [key, type] of EXTRACT_FIELD_TYPES) {
+    if (key === "auftragNr" || !has(d, key)) continue;
+
+    if (type === "number") {
+      out[key] = n(d[key]);
+    } else if (type === "date") {
+      const dt = parseDateValue(d[key]);
+      if (dt !== undefined) out[key] = dt;
+    } else if (type === "boolean") {
+      out[key] = b(d[key]);
+    } else {
+      out[key] = s(d[key]);
+    }
+  }
+
+  if (has(d, "rowColor")) {
+    out.rowColor = typeof d.rowColor === "string" && d.rowColor.trim() !== ""
+      ? d.rowColor
+      : null;
+  }
+
+  return out;
+}
+
 function parserFields(d: Record<string, unknown>, filename: string): Record<string, unknown> {
   const out: Record<string, unknown> = {
     sourceFilename: filename || null,
-    docType: s(d.docType, "auftrag"),
-    video: Boolean(d.video),
+    docType: normalizeDocType(d.docType),
+    video: b(d.video),
   };
   for (const f of PARSER_STR_FIELDS) out[f] = s(d[f]);
   for (const f of PARSER_NUM_FIELDS) out[f] = n(d[f]);
   // hoursTotal fallback ke budget3D (kompat dengan POST lama).
   if (!d.hoursTotal && d.budget3D) out.hoursTotal = n(d.budget3D);
   for (const f of PARSER_DATE_FIELDS) {
-    const v = d[f];
-    if (v) {
-      const dt = v instanceof Date ? v : new Date(v as string);
-      if (!isNaN(dt.getTime())) out[f] = dt;
-    }
+    const dt = parseDateValue(d[f]);
+    if (dt instanceof Date) out[f] = dt;
   }
+  const cj = confidenceJson(d);
+  if (cj !== undefined) out.confidenceJson = cj;
   return out;
 }
 
@@ -89,6 +157,7 @@ function parserFields(d: Record<string, unknown>, filename: string): Record<stri
  *  post script, highlight, tanggal mulai, koordinator, ket, warna. */
 function initialUserFields(d: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {
+    ...extractModalFields(d),
     coordinator: s(d.coordinator),
     coordinatorManual: s(d.coordinatorManual),
     ket: s(d.ket),
@@ -111,8 +180,8 @@ function initialUserFields(d: Record<string, unknown>): Record<string, unknown> 
   };
   // tanggalMulai (date) — set kalau ada & valid.
   if (d.tanggalMulai) {
-    const dt = d.tanggalMulai instanceof Date ? d.tanggalMulai : new Date(d.tanggalMulai as string);
-    if (!isNaN(dt.getTime())) out.tanggalMulai = dt;
+    const dt = parseDateValue(d.tanggalMulai);
+    if (dt instanceof Date) out.tanggalMulai = dt;
   }
   return out;
 }
@@ -150,6 +219,22 @@ const STATUS_LABEL_ID: Record<string, string> = {
   NILAI_STAFF: "Nilai Staff",
   SELESAI: "Selesai",
 };
+
+const PROTECTED_AUFTRAG_STATUSES = new Set([
+  "PROJECT_INFO",
+  "READY",
+  "ON_PROCESS",
+  "NILAI_STAFF",
+  "SELESAI",
+]);
+
+function statusLabel(status: string): string {
+  return STATUS_LABEL_ID[status] ?? status;
+}
+
+function isProtectedExistingAuftrag(docType: string, status: string): boolean {
+  return docType === "auftrag" && PROTECTED_AUFTRAG_STATUSES.has(status);
+}
 
 export async function POST(req: NextRequest) {
   const guard = await requireWriter();
@@ -216,6 +301,12 @@ export async function POST(req: NextRequest) {
 
   const kept = [...keptMap.values()];
 
+  const keptPiProjektNos = new Set(
+    kept
+      .filter((k) => k.docType === "project_info" && k.projektNo)
+      .map((k) => k.projektNo)
+  );
+
   // ── Pre-fetch existing untuk decide CREATE vs UPDATE ─────────────────────
   const existing = kept.length
     ? await prisma.auftrag.findMany({
@@ -254,38 +345,44 @@ export async function POST(req: NextRequest) {
 
   // ── Susun rencana (no side effects, agar bisa di-rebuild saat retry) ─────
   type Plan =
-    | { kind: "update"; id: string; data: Record<string, unknown> }
-    | { kind: "create"; data: Record<string, unknown> };
+    | { kind: "update"; id: string; auftragNr: string; data: Record<string, unknown> }
+    | { kind: "create"; auftragNr: string; data: Record<string, unknown> };
+
   const plan: Plan[] = [];
-  type UpdInfo = { auftragNr: string; name: string; status: string };
-  const updatedDetails: UpdInfo[] = [];
 
   for (const k of kept) {
     const pf = parserFields(k.d, k.it.filename ?? "");
     const hit = existingByNr.get(k.auftragNr);
 
     if (hit) {
+      // Proteksi backend:
+      // Jika upload sebagai Auftrag, tetapi nomor Auftrag sudah ada di proses lanjutan,
+      // jangan update / overwrite data existing.
+      if (isProtectedExistingAuftrag(k.docType, hit.status)) {
+        skipped.push({
+          filename: k.it.filename ?? "",
+          auftragNr: k.auftragNr,
+          reason: `Auftrag sudah ada (${statusLabel(hit.status)}) — data tidak ditimpa`,
+        });
+        continue;
+      }
+
       // Transisi status: kalau extract PROJECT_INFO mengenai baris yang masih
-      // di status AUFTRAG, PROMOTE baris itu ke PROJECT_INFO. Inilah padanan
-      // perilaku webapp "Auftrag dihapus + PI mewarisi info Auftrag" dalam model
-      // satu-baris staff_plan: baris pindah dari tab Auftrag ke Project Info,
-      // field parser di-refresh dari PDF PI, field user (warna, koordinator,
-      // ket, specialist, dst.) PRESERVED dari Auftrag-nya.
-      //
-      // Hanya promote dari AUFTRAG — JANGAN downgrade baris yang sudah maju
-      // (READY/ON_PROCESS/dst.) saat re-extract PI; pertahankan posisi workflow.
-      const updateData: Record<string, unknown> = { ...pf };
-      let newStatus = hit.status;
+      // di status AUFTRAG, promote baris itu ke PROJECT_INFO.
+      // Jangan downgrade workflow yang sudah maju.
+      const updateData: Record<string, unknown> = { ...pf, ...extractModalFields(k.d) };
+
       if (k.docType === "project_info" && hit.status === "AUFTRAG") {
         updateData.status = "PROJECT_INFO";
-        newStatus = "PROJECT_INFO";
       }
-      plan.push({ kind: "update", id: hit.id, data: updateData });
-      updatedDetails.push({
+
+      plan.push({
+        kind: "update",
+        id: hit.id,
         auftragNr: k.auftragNr,
-        name: (pf.projektname as string) || hit.projektname,
-        status: newStatus,
+        data: updateData,
       });
+
       continue;
     }
 
@@ -304,6 +401,7 @@ export async function POST(req: NextRequest) {
     }
     plan.push({
       kind: "create",
+      auftragNr: k.auftragNr,
       data: {
         ...pf,
         ...uf,
@@ -324,12 +422,12 @@ export async function POST(req: NextRequest) {
     );
     // Auto-delete Auftrag (status=AUFTRAG) untuk projektNo yang baru PI-nya
     // disimpan — di dalam transaksi sama → atomic.
-    if (piprojektNos.size > 0) {
+    if (keptPiProjektNos.size > 0) {
       ops.push(
         prisma.auftrag.deleteMany({
           where: {
             status: "AUFTRAG",
-            projektNo: { in: [...piprojektNos] },
+            projektNo: { in: [...keptPiProjektNos] },
           },
         })
       );
@@ -343,15 +441,18 @@ export async function POST(req: NextRequest) {
   const savedRows: { id: string; auftragNr: string; kind: "create" | "update" }[] = [];
   try {
     const results = await runTxnWithRetry(buildOps);
-    if (piprojektNos.size > 0) {
+    if (keptPiProjektNos.size > 0) {
       const last = results[results.length - 1] as { count?: number } | undefined;
       deleted = last?.count ?? 0;
     }
     plan.forEach((p, i) => {
       const row = results[i] as { id?: string; auftragNr?: string } | undefined;
       const id = p.kind === "update" ? p.id : row?.id;
-      const auftragNr = row?.auftragNr ?? kept[i].auftragNr;
-      if (id && auftragNr) savedRows.push({ id, auftragNr, kind: p.kind });
+      const auftragNr = row?.auftragNr ?? p.auftragNr;
+
+      if (id && auftragNr) {
+        savedRows.push({ id, auftragNr, kind: p.kind });
+      }
     });
   } catch (e) {
     return NextResponse.json(
@@ -362,15 +463,6 @@ export async function POST(req: NextRequest) {
         warnings,
       },
       { status: 500 }
-    );
-  }
-
-  // Peringatan: kalau update menyentuh baris di status lanjut, beri tahu user
-  // ke mana datanya pergi.
-  const updatedElsewhere = updatedDetails.filter((u) => u.status !== "AUFTRAG" && u.status !== "PROJECT_INFO");
-  for (const u of updatedElsewhere) {
-    warnings.push(
-      `Auftrag ${u.auftragNr} menimpa data yang sudah ada di sheet ${STATUS_LABEL_ID[u.status] ?? u.status} (bukan baris baru).`
     );
   }
 

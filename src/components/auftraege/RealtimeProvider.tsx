@@ -44,7 +44,7 @@ function buildToastText(eventType: string, payload: EventPayload): string {
   const who = displayActor(payload.__actor);
   const nr = payload.auftragNr ? ` ${payload.auftragNr}` : "";
   switch (eventType) {
-    case "auftrag.updated": return `${who} edit auftrag${nr}`;
+    case "auftrag.updated": return `${who} Edit project${nr}`;
     case "auftrag.deleted": return `${who} hapus auftrag${nr}`;
     case "auftrag.created": return `${who} tambah auftrag${nr}`;
     case "auftrag.bulk": {
