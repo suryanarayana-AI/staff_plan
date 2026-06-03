@@ -735,7 +735,7 @@ export default function ExtractModal({
                   </div>
 
                   {/* Summary line (collapsed) — bg menyambung header supaya area
-                      atas card 1 warna. Duplikat → amber, normal → emerald. */}
+                      atas card 1 warna. Duplikat → amber, normal → emerald. mereka */}
                   {e.state === "done" && !isExpanded && (
                     <div
                       className={`px-3 pb-2 text-[11px] flex flex-wrap gap-x-3 gap-y-0.5 ${
