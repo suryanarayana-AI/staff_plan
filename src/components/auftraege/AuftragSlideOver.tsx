@@ -676,8 +676,8 @@ export default function AuftragSlideOver({
 
             {/* Fields grouped */}
             <div className="space-y-5">
-              {groups.map((group) => (
-                <section key={group.title}>
+              {groups.map((group, i) => (
+                <section key={group.title || `group-${i}`}>
                   <SectionHeading>{group.title}</SectionHeading>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 mt-2">
                     {group.fields.map((field) => {
