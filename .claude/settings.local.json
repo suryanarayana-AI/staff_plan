@@ -53,7 +53,9 @@
       "Bash(xargs git log -1 --oneline)",
       "Bash(git reset *)",
       "Bash(git commit -m 'Planning Gantt: professional weekend handling, drag fixes + UI refinements' -m 'Gantt / weekend handling \\(model standar profesional: 1 tugas = 1 bar\\): *)",
-      "Bash(git push *)"
+      "Bash(git push *)",
+      "Bash(git fetch *)",
+      "Bash(git branch *)"
     ]
   }
 }
