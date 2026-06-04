@@ -127,7 +127,7 @@ export default function ConfigurePage() {
       <h1 className="text-2xl font-bold text-primary mb-1">Configure Project Staffing</h1>
       <p className="text-sm text-muted mb-6">Select template and assign employees based on skill requirements</p>
 
-      {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      {error && <div className="mb-4 rounded-lg border border-red-200 dark:border-red-800/50 bg-red-100 dark:bg-red-950/80 px-4 py-3 text-sm text-red-700 dark:text-red-300">{error}</div>}
 
       {/* Steps indicator */}
       <div className="mb-8 flex items-center gap-2">
@@ -240,7 +240,7 @@ export default function ConfigurePage() {
                   <span className="text-sm font-medium text-primary">{role.roleName}</span>
                 </div>
                 {role.requiredSkill && (
-                  <span className="rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-600">
+                  <span className="rounded bg-blue-100 dark:bg-blue-950/80 px-2 py-0.5 text-xs text-blue-600 dark:text-blue-400">
                     {role.requiredSkill.name} &ge; {role.minRating}
                   </span>
                 )}
@@ -295,7 +295,7 @@ export default function ConfigurePage() {
                             <div className="text-[10px] text-muted">{c.currentLoad} active assignments</div>
                           </div>
                           <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${
-                            c.ratingLabel === "M" ? "bg-blue-100 text-blue-700" : c.ratingLabel === "W" ? "bg-purple-100 text-purple-700" : "bg-green-50 text-green-700"
+                            c.ratingLabel === "M" ? "bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300" : c.ratingLabel === "W" ? "bg-purple-100 text-purple-700 dark:bg-purple-950/80 dark:text-purple-300" : "bg-green-100 dark:bg-green-950/80 text-green-700 dark:text-green-300"
                           }`}>
                             {c.ratingLabel || c.rating}
                           </span>

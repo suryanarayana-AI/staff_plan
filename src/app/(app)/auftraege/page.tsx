@@ -870,7 +870,7 @@ export default function AuftraegePage() {
         </div>
       )}
       {infoMessage && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/80 px-4 py-2.5 text-sm text-emerald-700 dark:text-emerald-300 shadow-lg max-w-sm animate-slide-in-right">
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-100 dark:bg-emerald-950/80 px-4 py-2.5 text-sm text-emerald-700 dark:text-emerald-300 shadow-lg max-w-sm animate-slide-in-right">
           <span className="flex-1">{infoMessage}</span>
           <button onClick={() => setInfoMessage("")} className="shrink-0 text-xs text-emerald-400 hover:text-emerald-600" aria-label="Tutup">✕</button>
         </div>

@@ -333,8 +333,8 @@ export default function RecommendPage() {
           </div>
         </div>
 
-        {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-        {assignSuccess && <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{assignSuccess}</div>}
+        {error && <div className="rounded-lg border border-red-200 dark:border-red-800/50 bg-red-100 dark:bg-red-950/80 px-4 py-3 text-sm text-red-700 dark:text-red-300">{error}</div>}
+        {assignSuccess && <div className="rounded-lg border border-green-200 dark:border-green-800/50 bg-green-100 dark:bg-green-950/80 px-4 py-3 text-sm text-green-700 dark:text-green-300">{assignSuccess}</div>}
 
         {/* RESULTS */}
         {results && (
@@ -365,7 +365,7 @@ export default function RecommendPage() {
                   <span className="text-xs text-muted">{result.candidates.length} candidates</span>
                 </div>
                 {result.warning && (
-                  <div className="px-4 py-2 bg-amber-50 text-xs text-amber-700" style={{ borderBottom: "1px solid #fde68a" }}>{result.warning}</div>
+                  <div className="px-4 py-2 bg-amber-100 dark:bg-amber-950/80 text-xs text-amber-700 dark:text-amber-300" style={{ borderBottom: "1px solid #fde68a" }}>{result.warning}</div>
                 )}
                 <div>
                   {result.candidates.length === 0 && (

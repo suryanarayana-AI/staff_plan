@@ -145,7 +145,7 @@ export default function TiersPage() {
         </button>
       </div>
 
-      {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      {error && <div className="mb-4 rounded-lg border border-red-200 dark:border-red-800/50 bg-red-100 dark:bg-red-950/80 px-4 py-3 text-sm text-red-700 dark:text-red-300">{error}</div>}
 
       {showTierForm && (
         <div className="mb-6 rounded-lg p-4 surface border-theme">
@@ -229,7 +229,7 @@ export default function TiersPage() {
                             <div className="flex items-center gap-3">
                               <span className="text-secondary">{role.roleName}</span>
                               {role.requiredSkill && (
-                                <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-600">
+                                <span className="rounded bg-blue-100 dark:bg-blue-950/80 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
                                   {role.requiredSkill.name} &ge; {role.minRating}
                                 </span>
                               )}
