@@ -144,7 +144,18 @@ export default function GanttGrid({
     const typeColor = ASSIGNMENT_COLORS[assignment.type];
     if (typeColor) return typeColor;
     const c = assignment.project?.color || "#94A3B8";
-    return { bg: c + "20", border: c, text: c };
+    const r = parseInt(c.slice(1, 3), 16);
+    const g = parseInt(c.slice(3, 5), 16);
+    const b = parseInt(c.slice(5, 7), 16);
+    // Google Calendar / Linear pattern:
+    // bg  = warna dengan opacity 18–20% → subtle tint, tidak neon
+    // border = warna penuh → kontur yang jelas
+    // text = warna penuh → terbaca di atas bg muted di light & dark mode
+    return {
+      bg: `rgba(${r},${g},${b},0.18)`,
+      border: c,
+      text: c,
+    };
   };
 
   const getBarLabel = (assignment: AssignmentWithRelations) => {

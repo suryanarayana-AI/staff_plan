@@ -272,7 +272,7 @@ export default function MatrixPage() {
         ))}
       </div>
 
-      {error && <div className="mx-5 mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      {error && <div className="mx-5 mt-2 rounded-lg border border-red-200 dark:border-red-800/50 bg-red-100 dark:bg-red-950/80 px-3 py-2 text-sm text-red-700 dark:text-red-300">{error}</div>}
 
       {/* ═══ MAIN CONTENT ═══ */}
       <div className="flex-1 overflow-auto">
@@ -482,7 +482,7 @@ function HeatmapView({
                       <input ref={inputRef} defaultValue={val.display}
                         onBlur={(e) => onInputBlur(emp.id, col.skillName, e.target.value)}
                         onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") (e.target as HTMLInputElement).blur(); }}
-                        className="w-full px-1 py-1.5 text-center text-xs font-bold border-0 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-blue-50"
+                        className="w-full px-1 py-1.5 text-center text-xs font-bold border-0 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-blue-100 dark:bg-blue-950/80"
                         maxLength={1} onClick={(e) => e.stopPropagation()} />
                     ) : (
                       <div className="px-1 py-1.5 text-xs font-bold transition-colors" style={{
