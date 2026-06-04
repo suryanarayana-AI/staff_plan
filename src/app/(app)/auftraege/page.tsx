@@ -281,18 +281,73 @@ export default function AuftraegePage() {
     return c;
   }, [auftraege]);
 
-  // `sorted` = order kanonik (compareAuftrag) — dipakai copy-Excel & select-all.
-  // DataTable me-render + virtualisasi (sort internal idempotent dgn ini).
-  const sorted = useMemo(() => {
-    if (!sortField) return filtered;
-    return [...filtered].sort((a, b) => compareAuftrag(a, b, sortField, sortDir));
-  }, [filtered, sortField, sortDir]);
-
   // Kolom config-driven (replika webapp) per status, di-filter hiddenCols.
+  // Wajib dibuat SEBELUM sorted/currentSort supaya sort lama bisa divalidasi
+  // terhadap kolom aktif.
   const tableCols = useMemo(
     () => columnsForStatus(activeTab).filter((c) => !hiddenCols.has(String(c.key))),
     [activeTab, hiddenCols],
   );
+
+  // Sort aman: pastikan sortField selalu ada di kolom aktif.
+  // Ini mencegah error saat pindah dari SELESAI -> PROJECT_INFO,
+  // karena completedAt hanya ada di tab SELESAI.
+  const currentSort = useMemo(() => {
+    const colIds = new Set(tableCols.map((c) => String(c.key)));
+
+    if (sortField && colIds.has(sortField)) {
+      return { field: sortField, dir: sortDir };
+    }
+
+    const fallback = getDefaultSort(activeTab);
+
+    if (fallback.field && colIds.has(fallback.field)) {
+      return fallback;
+    }
+
+    const firstSortable = tableCols.find((c) =>
+      isSortable(activeTab, String(c.key))
+    );
+
+    if (firstSortable) {
+      return {
+        field: String(firstSortable.key),
+        dir: "asc" as const,
+      };
+    }
+
+    return null;
+  }, [tableCols, sortField, sortDir, activeTab]);
+
+  // Sinkronkan state sort ke sort yang valid.
+  // useEffect tetap diperlukan untuk menyimpan fallback ke state/localStorage,
+  // tapi DataTable harus memakai currentSort langsung agar tidak error saat render pertama.
+  useEffect(() => {
+    if (!currentSort) return;
+
+    if (currentSort.field !== sortField || currentSort.dir !== sortDir) {
+      setSortField(currentSort.field);
+      setSortDir(currentSort.dir);
+
+      try {
+        localStorage.setItem(
+          sortStorageKey(activeTab),
+          JSON.stringify(currentSort)
+        );
+      } catch {
+        // ignore
+      }
+    }
+  }, [currentSort, sortField, sortDir, activeTab]);
+
+  // `sorted` = order kanonik yang sudah memakai currentSort aman.
+  const sorted = useMemo(() => {
+    if (!currentSort) return filtered;
+
+    return [...filtered].sort((a, b) =>
+      compareAuftrag(a, b, currentSort.field, currentSort.dir)
+    );
+  }, [filtered, currentSort]);
 
   // Nilai sort per kolom (untuk DataTable sortingFn): date→Date, number→Number,
   // string→string; empty→null (di-handle empties-last oleh DataTable). Setara
@@ -1025,7 +1080,8 @@ export default function AuftraegePage() {
           data={sorted}
           columns={dtColumns}
           rowKey={(a) => a.id}
-          sort={{ id: sortField, dir: sortDir }}
+          sort={currentSort ? { id: currentSort.field, dir: currentSort.dir } : null}
+          
           onSortChange={(s) => {
             const next = s ? { field: s.id, dir: s.dir } : getDefaultSort(activeTab);
             setSortField(next.field);
