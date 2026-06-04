@@ -708,13 +708,23 @@ export default function AuftragSlideOver({
                                 }
                               />
                             )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-                );
-              })}
+                          </label>
+                          {editing ? (
+                            <FieldInput
+                              field={field}
+                              value={values[k] ?? ""}
+                              confidence={conf}
+                              onChange={(next) => setField(k, next)}
+                            />
+                          ) : (
+                            <FieldDisplay value={values[k] ?? ""} confidence={conf} type={type} />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
             </div>
           </div>
 
