@@ -55,7 +55,8 @@
       "Bash(git commit -m 'Planning Gantt: professional weekend handling, drag fixes + UI refinements' -m 'Gantt / weekend handling \\(model standar profesional: 1 tugas = 1 bar\\): *)",
       "Bash(git push *)",
       "Bash(git fetch *)",
-      "Bash(git branch *)"
+      "Bash(git branch *)",
+      "PowerShell($conns = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue; if \\($conns\\) { $pids = $conns.OwningProcess | Sort-Object -Unique; foreach \\($procId in $pids\\) { try { Stop-Process -Id $procId -Force -ErrorAction Stop; Write-Output \"Killed PID $procId\" } catch { Write-Output \"Gagal kill $procId : $_\" } } } else { Write-Output \"Tidak ada listener di port 3000\" })"
     ]
   }
 }
