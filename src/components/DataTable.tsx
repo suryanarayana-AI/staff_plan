@@ -489,6 +489,9 @@ export default function DataTable<T>({
             const id = r.id;
             const bg = rowBackground?.(row, idx) ?? (idx % 2 === 0 ? "var(--bg-elevated)" : "var(--bg-subtle)");
             const isSel = !!selectedIds?.has(id);
+            const isFocus = id === focusId;
+            const focusBorderTop    = undefined;
+            const focusBorderBottom = undefined;
 
             return (
               <tr
@@ -512,7 +515,8 @@ export default function DataTable<T>({
                       width: 40, minWidth: 40, maxWidth: 40,
                       padding: "0 12px",
                       textAlign: "center",
-                      borderBottom: "1px solid var(--border-subtle)",
+                      borderBottom: focusBorderBottom ?? "1px solid var(--border-subtle)",
+                      borderTop: focusBorderTop,
                     }}
                   >
                     <input
@@ -542,9 +546,8 @@ export default function DataTable<T>({
                         maxWidth: col.width,
                         padding,
                         textAlign: align,
-                        borderBottom: "1px solid var(--border-subtle)",
-                        // webapp: tiap sel clip konten ke lebar kolom (fixed) —
-                        // teks panjang terpotong di tepi, tidak meluber ke kolom lain.
+                        borderBottom: focusBorderBottom ?? "1px solid var(--border-subtle)",
+                        borderTop: focusBorderTop,
                         overflow: "hidden",
                         ...(isPin ? tdStickyStyle(col.id, bg) : {}),
                       }}

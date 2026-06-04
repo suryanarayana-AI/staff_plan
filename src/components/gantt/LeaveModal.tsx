@@ -276,7 +276,7 @@ export default function LeaveModal({
           aria-modal="true"
           aria-labelledby="leave-modal-title"
           className="w-full max-w-md rounded-2xl shadow-2xl mx-4 max-h-[90vh] overflow-y-auto"
-          style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}
+          style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
         >
           {/* Header */}
           <div
@@ -347,10 +347,10 @@ export default function LeaveModal({
                   <span
                     className={`text-[10px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${
                       wouldExceed
-                        ? "bg-red-50 text-red-700 border border-red-200"
+                        ? "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700/50"
                         : remainingDays < quota * 0.25
-                        ? "bg-amber-50 text-amber-700 border border-amber-200"
-                        : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        ? "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700/50"
+                        : "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/50"
                     }`}
                     title={`Terpakai tahun ${targetYear}: ${usedDays.toFixed(usedDays % 1 ? 1 : 0)} dari ${quota} hari`}
                   >
@@ -392,7 +392,7 @@ export default function LeaveModal({
                 <label className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
                   Durasi
                 </label>
-                <span className="text-xs font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+                <span className="text-xs font-medium text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-900/30 px-2 py-0.5 rounded-full">
                   {validTimeRange ? `${durationHours.toFixed(durationHours % 1 ? 1 : 0)} jam` : "—"}
                 </span>
               </div>
@@ -408,7 +408,7 @@ export default function LeaveModal({
                       onClick={() => handlePresetChange(p.value)}
                       className="flex flex-col items-center gap-0.5 rounded-xl border-2 px-1.5 py-2 text-center transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                       style={active
-                        ? { borderColor: "#3b82f6", background: "#eff6ff", color: "#1d4ed8" }
+                        ? { borderColor: "#3b82f6", background: "color-mix(in srgb, #3b82f6 15%, var(--bg-elevated))", color: "var(--nav-active-text, #1d4ed8)" }
                         : { borderColor: "var(--border)", color: "var(--text-secondary)" }
                       }
                     >
@@ -506,9 +506,9 @@ export default function LeaveModal({
               </label>
               <div className="grid grid-cols-3 gap-1.5">
                 {([
-                  { v: "PENDING",  label: "Pending",  hint: "Menunggu",  bg: "#FEF3C7", border: "#F59E0B", text: "#92400E" },
-                  { v: "APPROVED", label: "Approved", hint: "Disetujui", bg: "#D1FAE5", border: "#10B981", text: "#065F46" },
-                  { v: "REJECTED", label: "Rejected", hint: "Ditolak",   bg: "#FEE2E2", border: "#EF4444", text: "#991B1B" },
+                  { v: "PENDING",  label: "Pending",  hint: "Menunggu",  border: "#F59E0B", mix: "#F59E0B", textLight: "#92400E", textDark: "#fbbf24" },
+                  { v: "APPROVED", label: "Approved", hint: "Disetujui", border: "#10B981", mix: "#10B981", textLight: "#065F46", textDark: "#34d399" },
+                  { v: "REJECTED", label: "Rejected", hint: "Ditolak",   border: "#EF4444", mix: "#EF4444", textLight: "#991B1B", textDark: "#f87171" },
                 ] as const).map((s) => {
                   const active = status === s.v;
                   return (
@@ -519,7 +519,7 @@ export default function LeaveModal({
                       onClick={() => setStatus(s.v)}
                       className="flex flex-col items-center gap-0.5 rounded-xl border-2 px-1.5 py-2 text-center transition-all disabled:opacity-40"
                       style={active
-                        ? { borderColor: s.border, backgroundColor: s.bg, color: s.text }
+                        ? { borderColor: s.border, background: `color-mix(in srgb, ${s.mix} 15%, var(--bg-elevated))`, color: s.border }
                         : { borderColor: "var(--border)", color: "var(--text-secondary)" }
                       }
                     >
@@ -561,7 +561,7 @@ export default function LeaveModal({
                   <span className="ml-1 font-normal normal-case" style={{ color: "var(--text-muted)" }}>(PDF / gambar, maks 8 MB)</span>
                 </label>
                 {requiresAttachment && !attachmentPath && (
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-700/50">
                     Wajib surat dokter
                   </span>
                 )}
@@ -605,7 +605,7 @@ export default function LeaveModal({
                       type="button"
                       onClick={handleRemoveAttachment}
                       disabled={uploading || busy}
-                      className="text-[11px] font-medium text-red-600 hover:text-red-700 px-2 py-1 rounded hover:bg-red-50 disabled:opacity-50 transition-colors"
+                      className="text-[11px] font-medium text-red-600 hover:text-red-700 px-2 py-1 rounded hover:bg-red-100 dark:hover:bg-red-900/20 disabled:opacity-50 transition-colors"
                     >
                       Hapus
                     </button>
@@ -649,7 +649,7 @@ export default function LeaveModal({
             </div>
 
             {conflicts.length > 0 && !isRange && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 flex gap-2">
+              <div className="rounded-lg border border-amber-200 dark:border-amber-700/50 bg-amber-100 dark:bg-amber-900/25 px-3 py-2 text-xs text-amber-800 dark:text-amber-300 flex gap-2">
                 <svg className="h-4 w-4 flex-shrink-0 mt-px" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.732 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
                 </svg>
@@ -668,7 +668,7 @@ export default function LeaveModal({
             )}
 
             {wouldExceed && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 flex gap-2">
+              <div className="rounded-lg border border-red-200 dark:border-red-700/50 bg-red-100 dark:bg-red-900/25 px-3 py-2 text-xs text-red-700 dark:text-red-300 flex gap-2">
                 <svg className="h-4 w-4 flex-shrink-0 mt-px" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
                 </svg>
@@ -683,7 +683,7 @@ export default function LeaveModal({
             )}
 
             {submitError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div className="rounded-lg border border-red-200 dark:border-red-700/50 bg-red-100 dark:bg-red-900/25 px-3 py-2 text-xs text-red-700 dark:text-red-300">
                 {submitError}
               </div>
             )}

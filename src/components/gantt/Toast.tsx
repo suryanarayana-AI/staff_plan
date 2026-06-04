@@ -26,9 +26,9 @@ const icons = {
 };
 
 const toastStyle: Record<string, React.CSSProperties> = {
-  success: { border: "1px solid #166534", color: "#16a34a" },
-  error:   { border: "1px solid #991b1b", color: "#dc2626" },
-  info:    { border: "1px solid #1e40af", color: "#2563eb" },
+  success: { border: "1px solid #16a34a", color: "#16a34a" },
+  error:   { border: "1px solid #dc2626", color: "#dc2626" },
+  info:    { border: "1px solid #2563eb", color: "#2563eb" },
 };
 
 export default function ToastContainer({ toasts, onRemove }: Props) {

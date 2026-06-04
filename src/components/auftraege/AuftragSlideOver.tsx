@@ -681,66 +681,31 @@ export default function AuftragSlideOver({
 
             {/* Fields grouped */}
             <div className="space-y-5">
-              {groups.map((group, groupIndex) => {
-                const groupKey = `${group.title || "untitled"}-${groupIndex}-${group.fields
-                  .map(([, key]) => String(key))
-                  .join("-")}`;
-
-                const hasTitle = group.title.trim() !== "";
-
-                return (
-                  <section key={groupKey}>
-                    {hasTitle && (
-                      <SectionHeading>{group.title}</SectionHeading>
-                    )}
-
-                    <div
-                      className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 ${
-                        hasTitle ? "mt-2" : ""
-                      }`}
-                    >
-                      {group.fields.map((field) => {
-                        const [label, key, type] = field;
-                        const k = String(key);
-                        const conf = confidence[k];
-
-                        return (
-                          <div
-                            key={k}
-                            className={`flex flex-col gap-1 min-w-0 ${colSpanClass(type)}`}
-                          >
-                            <label className="text-[11px] uppercase tracking-wide opacity-60 flex items-center gap-1.5">
-                              {label}
-                              {conf === "low" && (
-                                <InfoBadge
-                                  ariaLabel="Confidence rendah"
-                                  icon={
-                                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400" />
-                                  }
-                                  content={
-                                    <>
-                                      <div className="font-semibold mb-1">Confidence rendah</div>
-                                      <div className="opacity-80">
-                                        Parser PDF tidak yakin dengan nilai field ini. Periksa manual sebelum simpan.
-                                      </div>
-                                    </>
-                                  }
-                                />
-                              )}
-                            </label>
-
-                            {editing ? (
-                              <FieldInput
-                                field={field}
-                                value={values[k] ?? ""}
-                                confidence={conf}
-                                onChange={(next) => setField(k, next)}
-                              />
-                            ) : (
-                              <FieldDisplay
-                                value={values[k] ?? ""}
-                                confidence={conf}
-                                type={type}
+              {groups.map((group, i) => (
+                <section key={group.title || `group-${i}`}>
+                  <SectionHeading>{group.title}</SectionHeading>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 mt-2">
+                    {group.fields.map((field) => {
+                      const [label, key, type] = field;
+                      const k = String(key);
+                      const conf = confidence[k];
+                      return (
+                        <div key={k} className={`flex flex-col gap-1 min-w-0 ${colSpanClass(type)}`}>
+                          <label className="text-[11px] uppercase tracking-wide opacity-60 flex items-center gap-1.5">
+                            {label}
+                            {conf === "low" && (
+                              <InfoBadge
+                                ariaLabel="Confidence rendah"
+                                icon={<span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400" />}
+                                content={
+                                  <>
+                                    <div className="font-semibold mb-1">Confidence rendah</div>
+                                    <div className="opacity-80">
+                                      Parser PDF tidak yakin dengan nilai field ini. Periksa
+                                      manual sebelum simpan.
+                                    </div>
+                                  </>
+                                }
                               />
                             )}
                           </div>
