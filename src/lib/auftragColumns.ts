@@ -76,7 +76,7 @@ export const PROJECT_INFO_COLUMNS: Col[] = [
   { key: "specialistStahl",    label: "Stahl",        group: "Specialist",    width: 90  },
   { key: "specialistPipa",     label: "Pipa",         group: "Specialist",    width: 80  },
   { key: "specialistLantai",   label: "Lantai",       group: "Specialist",    width: 90  },
-  { key: "ket",             label: "",                group: "keterangan",    width: 220 },
+  { key: "bemerkungen",        label: "",             group: "KETERANGAN",    width: 220 },
 ];
 
 // ── SELESAI — sama dengan PROJECT_INFO + completedAt ────────────────────────────
