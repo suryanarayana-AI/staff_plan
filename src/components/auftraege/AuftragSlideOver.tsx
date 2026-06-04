@@ -11,7 +11,7 @@ import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/
 
 // SideEditPanel + ProjectDetailFields port dari webapp/web/src/components/.
 // Pattern webapp 100%:
-//   • Slim header: "Edit Auftrag" + projectNo · name + X
+//   • Slim header: "Edit project" + projectNo · name + X
 //   • Body card: "Detail Project" + tombol Edit/Save toggle
 //   • Warna Baris mini-card dengan color picker + hex input + acak unik + copy
 //   • Field groups (Project Info, Tanggal & Schedule, Order, Koordinator,
@@ -59,7 +59,7 @@ const FIELD_GROUPS: FieldGroup[] = [
       ["Hours",           "hoursTotal",   "number"],
       ["Collum",          "collum",       "number"],
       ["Tanggal Mulai", "tanggalMulai",  "date"],
-      ["Overdate",      "overdateNote"],
+      ["Overdate",      "overdateNote",  "date"],
       ["Overtime",        "overtimeNote"],
       ["Time Needed",     "timeNeeded",   "number"],
       ["Kelebihan",       "kelebihan",    "number"],
@@ -130,7 +130,7 @@ const PROJECT_INFO_FIELD_GROUPS: FieldGroup[] = [
       ["To Bali", "datenToAsia", "date"],
       ["Send", "datenFromAsia", "date"],
       ["To Customer", "datenabgabe", "date"],
-      ["Hours", "hoursTotal", "number"],
+      ["Hours", "hoursTotal", "number"], 
       ["Collum", "collum", "number"],
       ["Tanggal Mulai", "tanggalMulai", "date"],
     ],
@@ -138,7 +138,7 @@ const PROJECT_INFO_FIELD_GROUPS: FieldGroup[] = [
   {
     title: "",
     fields: [
-      ["Overdate", "overdateNote"],
+      ["Overdate", "overdateNote", "date"],
       ["Overtime", "overtimeNote"],
       ["Hotlink", "hotlink"],
     ],
@@ -209,11 +209,16 @@ function statusToLayout(status: string): LayoutMode {
 // pakai ISO datetime di DB, jadi konversi date input ↔ ISO.
 function isoToDateInput(s: string | null | undefined): string {
   if (!s) return "";
-  try { return format(new Date(s), "yyyy-MM-dd"); } catch { return ""; }
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return "";
+  return format(d, "yyyy-MM-dd");
 }
+
 function isoToDisplay(s: string | null | undefined): string {
   if (!s) return "";
-  try { return format(new Date(s), "dd.MM.yyyy"); } catch { return ""; }
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return "";
+  return format(d, "dd.MM.yyyy");
 }
 
 // pickUniqueColor + PROJECT_COLOR_PALETTE di-import dari @/lib/colors —
@@ -703,23 +708,13 @@ export default function AuftragSlideOver({
                                 }
                               />
                             )}
-                          </label>
-                          {editing ? (
-                            <FieldInput
-                              field={field}
-                              value={values[k] ?? ""}
-                              confidence={conf}
-                              onChange={(next) => setField(k, next)}
-                            />
-                          ) : (
-                            <FieldDisplay value={values[k] ?? ""} confidence={conf} type={type} />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
             </div>
           </div>
 
