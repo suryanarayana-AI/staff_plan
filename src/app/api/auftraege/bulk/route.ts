@@ -164,7 +164,6 @@ function initialUserFields(d: Record<string, unknown>): Record<string, unknown> 
     bemerkungen: s(d.bemerkungen),
     hotlink: s(d.hotlink),
     overtimeNote: s(d.overtimeNote),
-    overdateNote: s(d.overdateNote),
     postScript: s(d.postScript),
     highlightInfo: s(d.highlightInfo),
     timeNeeded: n(d.timeNeeded),
@@ -183,6 +182,13 @@ function initialUserFields(d: Record<string, unknown>): Record<string, unknown> 
     const dt = parseDateValue(d.tanggalMulai);
     if (dt instanceof Date) out.tanggalMulai = dt;
   }
+
+  // overdateNote sekarang dipakai sebagai tanggal, bukan text manual.
+  if (d.overdateNote) {
+    const dt = parseDateValue(d.overdateNote);
+    if (dt instanceof Date) out.overdateNote = dt;
+  }
+
   return out;
 }
 

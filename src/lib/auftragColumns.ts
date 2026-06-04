@@ -65,7 +65,7 @@ export const PROJECT_INFO_COLUMNS: Col[] = [
   { key: "hoursTotal",      label: "",                group: "HOURS",         width: 75,  type: "number" },
   { key: "collum",          label: "",                group: "COLLUM",        width: 80,  type: "number" },
   { key: "overtimeNote",    label: "",                group: "overtime",      width: 100 },
-  { key: "overdateNote",    label: "",                group: "overdate",      width: 100 },
+  { key: "overdateNote",    label: "",                group: "OVERDATE",      width: 100, type: "date" },
   { key: "titelblat",       label: "",                group: "Titelblat",     width: 95  },
   { key: "tanggalMulai",    label: "",                group: "Tanggal Mulai", width: 110, type: "date" },
   { key: "hotlink",         label: "",                group: "Hotlink",       width: 90  },
