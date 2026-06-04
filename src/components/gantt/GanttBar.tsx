@@ -4,10 +4,18 @@ import { useRef, useCallback, useState, useEffect } from "react";
 import { format } from "date-fns";
 import type { AssignmentWithRelations, GanttConfig, LeaveWithEmployee } from "@/types";
 import {
-  dateToX, xToDate, snapToGrid, BAR_HEIGHT, getHeaderHeight,
+  dateToX, xToDate, snapToGrid, BAR_HEIGHT, BAR_GAP, ROW_BASE_HEIGHT, getHeaderHeight,
   leaveHours, FULL_WORKDAY_HOURS,
   WORK_DAY_START_MIN, WORK_DAY_SPAN_MIN,
+  computeBarY,
 } from "@/lib/gantt-utils";
+
+/** Turunkan jumlah lane dari tinggi baris (kebalikan getRowHeight):
+ *  height = ROW_BASE_HEIGHT + (laneCount-1)*(BAR_HEIGHT+BAR_GAP). */
+function laneCountFromHeight(height: number): number {
+  if (height <= ROW_BASE_HEIGHT) return 1;
+  return Math.round((height - ROW_BASE_HEIGHT) / (BAR_HEIGHT + BAR_GAP)) + 1;
+}
 
 export type RowLayout = { employeeId: string; top: number; height: number };
 
@@ -118,8 +126,13 @@ export default function GanttBar({
     const originRow = rowLayouts.find((r) => r.employeeId === assignment.employeeId);
     const targetRow = rowLayouts.find((r) => r.employeeId === targetEmpId);
     if (!originRow || !targetRow) return 0;
-    return targetRow.top - originRow.top;
-  }, [getEmployeeAtClientY, rowLayouts, assignment.employeeId]);
+    // Snap bar ke lane TERATAS (lane 0) baris tujuan — bukan mempertahankan
+    // offset lane dari baris asal. Tanpa ini, bar dari lane tinggi yang ditarik
+    // ke baris dengan lebih sedikit lane akan mengambang di luar grid lane
+    // (offset lama > tinggi baris tujuan). `y` = posisi (top) bar saat ini.
+    const targetLane0Y = computeBarY(0, laneCountFromHeight(targetRow.height), targetRow.height);
+    return (targetRow.top - originRow.top) + targetLane0Y - y;
+  }, [getEmployeeAtClientY, rowLayouts, assignment.employeeId, y]);
 
   const handlePointerDown = useCallback((e: React.PointerEvent, type: DragType) => {
     e.preventDefault();
