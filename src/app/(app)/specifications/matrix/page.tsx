@@ -73,7 +73,9 @@ export default function MatrixPage() {
   useEffect(() => {
     Promise.all([
       fetch("/api/employees").then((r) => r.json()),
-      fetch("/api/skills").then((r) => r.json()),
+      // /ensure: pastikan semua skill kolom matrix ada di DB (auto-provision)
+      // supaya tiap sel bisa diisi walau DB kosong/kurang lengkap.
+      fetch("/api/skills/ensure", { method: "POST" }).then((r) => r.json()),
       fetch("/api/employee-skills").then((r) => r.json()),
     ]).then(([emps, sks, rats]) => {
       setEmployees(emps.filter((e: Employee) => e.status === "ACTIVE"));
