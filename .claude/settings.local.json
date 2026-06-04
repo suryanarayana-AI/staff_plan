@@ -56,7 +56,11 @@
       "Bash(git push *)",
       "Bash(git fetch *)",
       "Bash(git branch *)",
-      "PowerShell($conns = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue; if \\($conns\\) { $pids = $conns.OwningProcess | Sort-Object -Unique; foreach \\($procId in $pids\\) { try { Stop-Process -Id $procId -Force -ErrorAction Stop; Write-Output \"Killed PID $procId\" } catch { Write-Output \"Gagal kill $procId : $_\" } } } else { Write-Output \"Tidak ada listener di port 3000\" })"
+      "PowerShell($conns = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue; if \\($conns\\) { $pids = $conns.OwningProcess | Sort-Object -Unique; foreach \\($procId in $pids\\) { try { Stop-Process -Id $procId -Force -ErrorAction Stop; Write-Output \"Killed PID $procId\" } catch { Write-Output \"Gagal kill $procId : $_\" } } } else { Write-Output \"Tidak ada listener di port 3000\" })",
+      "Bash(cd \"D:/PROJECT/staff_plan\")",
+      "Bash(echo '=== /api/__TRACKED_VAR__ ===')",
+      "Bash(curl -s -m 5 http://localhost:3000/api/__TRACKED_VAR__)",
+      "Bash(curl -s -m5 http://localhost:3000/api/skills)"
     ]
   }
 }
