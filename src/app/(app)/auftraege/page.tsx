@@ -152,6 +152,70 @@ function isLateAny(a: Auftrag): boolean {
   return isOvertime(a) || isOverdate(a) || isMissedDeadline(a) || isDeadlineTomorrow(a) || isPiLate(a);
 }
 
+function createManualAuftragDraft(): Auftrag {
+  return {
+    id: "__manual_input__",
+    auftragNr: "",
+    projektNo: "",
+    projektort: "",
+    projektname: "",
+    adresse: "",
+    bereichsleitung: "",
+    prioritaet: "normal",
+    projekttyp: "Standardprojekt",
+    schwierigkeitsgrad: "mittel",
+    messverfahren: "",
+    cadSystem: "",
+    aufnahmeVon: null,
+    aufnahmeBis: null,
+    datenToAsia: null,
+    datenFromAsia: null,
+    datenabgabe: null,
+    budgetBL: 0,
+    budgetPL: 0,
+    budgetDS: 0,
+    budgetMMU: 0,
+    budget3D: 0,
+    budget2D: 0,
+    coordinator: "",
+    format: "",
+    lod: "",
+    hoursTotal: 0,
+    collum: 0,
+    timeNeeded: 0,
+    kelebihan: 0,
+    bemerkungen: "",
+    titelblat: "",
+    hotlink: "",
+    video: false,
+    tanggalMulai: null,
+    specialistAtap: "",
+    specialistFenster: "",
+    specialistUmgebung: "",
+    specialistTangga: "",
+    specialistStahl: "",
+    specialistPipa: "",
+    specialistLantai: "",
+    highlightInfo: "",
+    postScript: "",
+    overtimeNote: "",
+    overdateNote: "",
+    docType: "auftrag",
+    sourceFilename: null,
+    rowColor: null,
+    coordinatorManual: "",
+    ket: "",
+    confidenceJson: "{}",
+    completedAt: null,
+    status: "AUFTRAG",
+    linkedProjectId: null,
+    linkedProject: null,
+    auftragPdfPath: null,
+    projectInfoPdfPath: null,
+    piUploadedAt: null,
+  };
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function AuftraegePage() {
@@ -175,6 +239,7 @@ export default function AuftraegePage() {
   const [showLateOnly,       setShowLateOnly]       = useState(false);
   const [density,            setDensity]            = useState<Density>("comfortable");
   const [extractOpen,        setExtractOpen]        = useState(false);
+  const [manualInputOpen,    setManualInputOpen]    = useState(false);
   const [savingId,           setSavingId]           = useState<string | null>(null);
   const [sortField,          setSortField]          = useState<string>(getDefaultSort("AUFTRAG").field);
   const [sortDir,            setSortDir]            = useState<"asc" | "desc">(getDefaultSort("AUFTRAG").dir);
@@ -961,6 +1026,17 @@ export default function AuftraegePage() {
             <UploadIcon />Extract PDF
           </button>
           <UndoRedoButtons />
+          {activeTab === "AUFTRAG" && (
+            <button
+              type="button"
+              onClick={() => { setSelectedId(null); setManualInputOpen(true); }}
+              title="Input project manual"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1 text-xs font-medium opacity-80 hover:opacity-100 transition-all"
+              style={{ background: "var(--card)", borderColor: "var(--border)", color: "var(--text-primary)" }}
+            >
+              <span aria-hidden>+</span> Input Project
+            </button>
+          )}
           <button
             onClick={handleExportCSV}
             title="Export ke Excel (.xlsx)"
@@ -1170,6 +1246,18 @@ export default function AuftraegePage() {
       </div>
 
       {/* ── Slide-over Detail Panel (webapp SideEditPanel pattern) ── */}
+      {manualInputOpen && (
+        <AuftragSlideOver
+          mode="create"
+          auftrag={createManualAuftragDraft()}
+          onClose={() => setManualInputOpen(false)}
+          onSaved={async () => {
+            setActiveTab("AUFTRAG");
+            await refetchAuftraege();
+          }}
+        />
+      )}
+
       {selectedAuftrag && (
         <AuftragSlideOver
           auftrag={selectedAuftrag}
