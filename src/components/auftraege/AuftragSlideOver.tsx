@@ -86,13 +86,6 @@ const FIELD_GROUPS: FieldGroup[] = [
     ],
   },
   {
-    title: "Catatan",
-    fields: [
-      ["Keterangan", "bemerkungen", "textarea"],
-      ["Ket Tambahan", "ket", "textarea"],
-    ],
-  },
-  {
     title: "",
     fields: [
       ["Tanggal Selesai", "completedAt", "date"],
@@ -177,11 +170,12 @@ const ALL_FIELDS: FieldDef[] = [
 // Auftrag layout (mode AUFTRAG) — subset field sesuai AUFTRAG_COLUMNS webapp
 const AUFTRAG_FIELD_KEYS = new Set<string>([
   "projektNo", "projektname",
-  "format", "bereichsleitung", "video",
+  "format", "bereichsleitung", "video", "lod",
   "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai",
   "hoursTotal", "collum", "timeNeeded", "kelebihan",
   "titelblat", "postScript", "highlightInfo",
   "coordinator", "coordinatorManual",
+  "bemerkungen", "ket",
 ]);
 
 export type LayoutMode = "auftrag" | "full" | "selesai";
@@ -374,13 +368,15 @@ type Props = {
   auftrag: Auftrag | null;
   onClose: () => void;
   onSaved: (updated: Auftrag) => void;
-  onDelete: (id: string) => void;
+  onDelete?: (id: string) => void;
+  mode?: "edit" | "create";
 };
 
 export default function AuftragSlideOver({
-  auftrag, onClose, onSaved, onDelete,
+  auftrag, onClose, onSaved, onDelete, mode = "edit",
 }: Props) {
-  const [editing, setEditing] = useState(false);
+  const isCreate = mode === "create";
+  const [editing, setEditing] = useState(isCreate);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -436,7 +432,12 @@ export default function AuftragSlideOver({
   }
 
   function startEdit() { setValues(initial); setError(null); setEditing(true); }
-  function cancelEdit() { setValues(initial); setError(null); setEditing(false); }
+  function cancelEdit() {
+    setValues(initial);
+    setError(null);
+    if (isCreate) onClose();
+    else setEditing(false);
+  }
 
   async function copyRowColor() {
     const hex = values.rowColor;
@@ -466,7 +467,7 @@ export default function AuftragSlideOver({
     const patch: Record<string, unknown> = {};
     for (const [, key, type] of ALL_FIELDS) {
       const k = String(key);
-      if (values[k] === initial[k]) continue;
+      if (!isCreate && values[k] === initial[k]) continue;
       if (type === "number") {
         const n = Number(values[k]);
         if (Number.isNaN(n)) { setError(`Field "${k}" harus angka`); return; }
@@ -477,22 +478,46 @@ export default function AuftragSlideOver({
         patch[k] = values[k];
       }
     }
-    if (values.rowColor !== initial.rowColor) {
+    if (isCreate || values.rowColor !== initial.rowColor) {
       patch.rowColor = values.rowColor || null;
+    }
+    if (isCreate) {
+      const auftragNr = String(patch.projektNo ?? "").trim();
+      if (!auftragNr) {
+        setError("Projekt No wajib diisi.");
+        return;
+      }
+      patch.auftragNr = auftragNr;
+      patch.projektNo = auftragNr;
+      patch.status = "AUFTRAG";
+      patch.docType = "auftrag";
     }
     if (Object.keys(patch).length === 0) { setEditing(false); return; }
 
     setError(null);
     startTransition(async () => {
-      const res = await fetch(`/api/auftraege/${auftrag.id}`, {
-        method: "PUT",
+      const res = await fetch(isCreate ? "/api/auftraege" : `/api/auftraege/${auftrag.id}`, {
+        method: isCreate ? "POST" : "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (!res.ok) { setError(`Gagal menyimpan: HTTP ${res.status}`); return; }
+      if (!res.ok) {
+        let message = `Gagal menyimpan: HTTP ${res.status}`;
+        try {
+          const detail = await res.json();
+          if (res.status === 409 && isCreate) {
+            message = `Projekt No "${String(patch.auftragNr)}" sudah ada. Gunakan nomor lain.`;
+          } else if (detail?.error) {
+            message = String(detail.error);
+          }
+        } catch { /* ignore */ }
+        setError(message);
+        return;
+      }
       const updated = await res.json();
       onSaved(updated);
-      setEditing(false);
+      if (isCreate) onClose();
+      else setEditing(false);
     });
   }
 
@@ -516,18 +541,18 @@ export default function AuftragSlideOver({
         style={{ background: "var(--background)", borderLeft: "1px solid var(--border)" }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Edit Project"
+        aria-label={isCreate ? "Input Project Manual" : "Edit Project"}
       >
         {/* Header */}
         <div className="shrink-0 px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: "var(--border)" }}>
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-widest opacity-50">
-              Edit Project
+              {isCreate ? "Input Project Manual" : "Edit Project"}
             </div>
             <div className="text-sm font-medium truncate">
-              <span className="font-mono opacity-70">{auftrag.auftragNr || "-"}</span>
+              <span className="font-mono opacity-70">{isCreate ? values.projektNo || "-" : auftrag.auftragNr || "-"}</span>
               <span className="mx-2 opacity-30">·</span>
-              <span>{auftrag.projektname || "-"}</span>
+              <span>{isCreate ? values.projektname || "-" : auftrag.projektname || "-"}</span>
             </div>
           </div>
           <button
@@ -545,7 +570,7 @@ export default function AuftragSlideOver({
           <div className="card p-6 space-y-6">
             {/* Header: title + action buttons */}
             <div className="flex items-center justify-between flex-wrap gap-3">
-              <h2 className="font-medium text-base">Detail Project</h2>
+              <h2 className="font-medium text-base">{isCreate ? "Input Project Manual" : "Detail Project"}</h2>
               {!editing ? (
                 <button
                   onClick={startEdit}
@@ -729,6 +754,7 @@ export default function AuftragSlideOver({
           </div>
 
           {/* Footer aksi — di luar card, di bawah */}
+          {!isCreate && onDelete && (
           <div className="mt-4 flex items-center gap-2 flex-wrap">
             <button
               onClick={() => onDelete(auftrag.id)}
@@ -738,6 +764,7 @@ export default function AuftragSlideOver({
               🗑 Hapus
             </button>
           </div>
+          )}
         </div>
       </aside>
     </>

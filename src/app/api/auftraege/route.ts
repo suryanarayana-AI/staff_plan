@@ -36,6 +36,7 @@ export async function GET() {
 const NEW_STRING_FIELDS = [
   "titelblat", "hotlink", "specialistAtap", "specialistFenster",
   "specialistUmgebung", "specialistTangga", "specialistStahl", "specialistPipa",
+  "specialistLantai", "highlightInfo", "postScript", "overtimeNote", "overdateNote",
 ];
 
 export async function POST(req: NextRequest) {
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ...updated, _overwritten: true, _deletedAuftrag });
       }
       return NextResponse.json(
-        { error: `Auftrag "${body.auftragNr}" already exists` },
+        { error: `Projekt No "${body.auftragNr}" sudah ada. Gunakan nomor lain.` },
         { status: 409 },
       );
     }
@@ -202,7 +203,7 @@ export async function POST(req: NextRequest) {
     // Prisma unique constraint violation
     if (msg.includes("Unique constraint")) {
       return NextResponse.json(
-        { error: "An Auftrag with this number already exists" },
+        { error: "Projekt No sudah ada. Gunakan nomor lain." },
         { status: 409 },
       );
     }
