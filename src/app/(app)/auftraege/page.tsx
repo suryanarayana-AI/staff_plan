@@ -441,12 +441,26 @@ export default function AuftraegePage() {
         } };
       }
       if (key === "highlightInfo") {
-        return { ...common, cell: (a) => a.highlightInfo ? (
-          <span className="inline-flex items-center gap-1 overflow-hidden rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300" style={{ maxWidth: (col.width ?? 100) - 24 }}>
-            <svg className="h-2.5 w-2.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0-10.36L2.697 16.126c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0z" /></svg>
-            <TruncTip label={a.highlightInfo} className="min-w-0 flex-1 text-[11px]" />
-          </span>
-        ) : <span style={{ color: "var(--text-disabled)" }} className="text-xs">–</span> };
+        return {
+          ...common,
+          cell: (a) => {
+            const value = a.highlightInfo?.trim();
+
+            return value ? (
+              <TruncTip
+                label={value}
+                className="text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {value}
+              </TruncTip>
+            ) : (
+              <span style={{ color: "var(--text-disabled)" }} className="text-xs">
+                –
+              </span>
+            );
+          },
+        };
       }
       if (key === "completedAt") {
         return { ...common, align: "center", cell: (a) => a.completedAt ? (
