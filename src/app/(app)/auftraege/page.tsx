@@ -105,17 +105,29 @@ function isOverdate(a: Auftrag)   {
   if (!a.datenabgabe || !a.datenFromAsia) return false;
   return new Date(a.datenFromAsia) > new Date(a.datenabgabe);
 }
-function isDeadlineTomorrow(a: Auftrag) {
-  if (!a.datenToAsia || a.status !== "AUFTRAG") return false;
+function startOfLocalDay(d: string | null | undefined): Date | null {
+  if (!d) return null;
+  const match = d.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const parsed = new Date(d);
+  if (Number.isNaN(parsed.getTime())) return null;
+  parsed.setHours(0,0,0,0);
+  return parsed;
+}
+function projectInfoDeadlineOffsetDays(a: Auftrag): number | null {
+  if (!a.datenToAsia || a.status !== "AUFTRAG") return null;
   const today = new Date(); today.setHours(0,0,0,0);
-  const dl = new Date(a.datenToAsia); dl.setHours(0,0,0,0);
-  const diff = (dl.getTime() - today.getTime()) / 86400000;
-  return diff >= 0 && diff <= 1;
+  const deadline = startOfLocalDay(a.datenToAsia);
+  if (!deadline) return null;
+  return Math.floor((deadline.getTime() - today.getTime()) / 86400000);
+}
+function isDeadlineTomorrow(a: Auftrag) {
+  const diff = projectInfoDeadlineOffsetDays(a);
+  return diff !== null && diff >= 0 && diff <= 1;
 }
 function isMissedDeadline(a: Auftrag) {
-  if (!a.datenToAsia || a.status !== "AUFTRAG") return false;
-  const today = new Date(); today.setHours(0,0,0,0);
-  return new Date(a.datenToAsia) < today;
+  const diff = projectInfoDeadlineOffsetDays(a);
+  return diff !== null && diff < 0;
 }
 function isPiLate(a: Auftrag) {
   if (!a.piUploadedAt || !a.datenToAsia) return false;
@@ -126,10 +138,14 @@ function piLateDays(a: Auftrag): number {
   return Math.ceil((new Date(a.piUploadedAt).getTime() - new Date(a.datenToAsia).getTime()) / 86400000);
 }
 function projectInfoDelayDays(a: Auftrag): number {
-  if (!a.datenToAsia || a.status !== "AUFTRAG") return 0;
-  const today = new Date(); today.setHours(0,0,0,0);
-  const deadline = new Date(a.datenToAsia); deadline.setHours(0,0,0,0);
-  return Math.max(0, Math.floor((today.getTime() - deadline.getTime()) / 86400000));
+  const diff = projectInfoDeadlineOffsetDays(a);
+  return diff === null ? 0 : Math.max(0, -diff);
+}
+function projectInfoDeadlineTitle(a: Auftrag): string {
+  const diff = projectInfoDeadlineOffsetDays(a);
+  if (diff === 0) return "Deadline Project Info hari ini";
+  if (diff === 1) return "Deadline Project Info besok";
+  return `Project info belum tersedia ${projectInfoDelayDays(a)} hari`;
 }
 // Gabungan semua kondisi "telat" — dipakai filter "Hanya Late".
 function isLateAny(a: Auftrag): boolean {
@@ -412,14 +428,24 @@ export default function AuftraegePage() {
             <button
               type="button"
               className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-red-500/10 focus:outline-none focus:ring-2 focus:ring-red-500/30"
-              title={`Project info belum tersedia ${projectInfoDelayDays(a)} hari`}
+              title={projectInfoDeadlineTitle(a)}
               onClick={(e) => { e.stopPropagation(); setLateInfoTarget(a); }}
             >
               <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
               <span className="font-mono text-xs font-semibold text-red-600">{fmtDate(a.datenToAsia)}</span>
             </button>
           );
-          if (isDeadlineTomorrow(a)) return <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" /><span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span></span>;
+          if (isDeadlineTomorrow(a)) return (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-amber-500/10 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+              title={projectInfoDeadlineTitle(a)}
+              onClick={(e) => { e.stopPropagation(); setLateInfoTarget(a); }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              <span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span>
+            </button>
+          );
           if (isPiLate(a)) return <span className="inline-flex items-center gap-1"><span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span><span className="rounded bg-amber-500/20 px-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">+{piLateDays(a)}d</span></span>;
           return <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{fmtDate(a.datenToAsia)}</span>;
         } };
@@ -847,6 +873,24 @@ export default function AuftraegePage() {
     </div>
   );
 
+  const lateInfoOffset = lateInfoTarget ? projectInfoDeadlineOffsetDays(lateInfoTarget) : null;
+  const lateInfoIsMissed = lateInfoOffset !== null && lateInfoOffset < 0;
+  const lateInfoAccent = lateInfoIsMissed ? "red" : "amber";
+  const lateInfoDays = lateInfoTarget ? projectInfoDelayDays(lateInfoTarget) : 0;
+  const lateInfoDescription = lateInfoIsMissed
+    ? `Project info belum tersedia ${lateInfoDays} hari sejak tanggal To Bali.`
+    : lateInfoOffset === 0
+      ? "Project info belum datang pada hari H deadline To Bali."
+      : "Project info belum datang, sementara deadline To Bali sudah dekat.";
+  const lateInfoStatus = lateInfoIsMissed
+    ? "Belum ada Project Info"
+    : lateInfoOffset === 0
+      ? "Hari H - Belum ada Project Info"
+      : "Deadline dekat - Belum ada Project Info";
+  const lateInfoIconClass = lateInfoAccent === "red" ? "bg-red-500/15 text-red-600" : "bg-amber-500/15 text-amber-600";
+  const lateInfoDateClass = lateInfoAccent === "red" ? "text-red-600" : "text-amber-600";
+  const lateInfoButtonClass = lateInfoAccent === "red" ? "bg-red-600 hover:bg-red-700" : "bg-amber-600 hover:bg-amber-700";
+
   return (
     <div className="auftraege-app flex h-full flex-col">
 
@@ -1202,7 +1246,7 @@ export default function AuftraegePage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-red-500/15 text-red-600">
+                <span className={`mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg ${lateInfoIconClass}`}>
                   <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m0 3.75h.007v.008H12v-.008zM10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
                   </svg>
@@ -1212,7 +1256,7 @@ export default function AuftraegePage() {
                     Project Info Terlambat
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                    Project info belum tersedia {projectInfoDelayDays(lateInfoTarget)} hari sejak tanggal To Bali.
+                    {lateInfoDescription}
                   </p>
                 </div>
               </div>
@@ -1244,11 +1288,11 @@ export default function AuftraegePage() {
               </div>
               <div className="flex justify-between gap-4 text-xs">
                 <span style={{ color: "var(--text-muted)" }}>To Bali</span>
-                <span className="font-mono font-semibold text-red-600">{fmtDate(lateInfoTarget.datenToAsia)}</span>
+                <span className={`font-mono font-semibold ${lateInfoDateClass}`}>{fmtDate(lateInfoTarget.datenToAsia)}</span>
               </div>
               <div className="flex justify-between gap-4 text-xs">
                 <span style={{ color: "var(--text-muted)" }}>Status</span>
-                <span className="font-semibold text-red-600">Belum ada Project Info</span>
+                <span className={`font-semibold ${lateInfoDateClass}`}>{lateInfoStatus}</span>
               </div>
             </div>
 
@@ -1256,7 +1300,7 @@ export default function AuftraegePage() {
               <button
                 type="button"
                 onClick={() => setLateInfoTarget(null)}
-                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700"
+                className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition-colors ${lateInfoButtonClass}`}
               >
                 Tutup
               </button>
