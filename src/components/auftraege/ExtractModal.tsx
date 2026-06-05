@@ -616,15 +616,21 @@ export default function ExtractModal({
               // Duplikat real: auftragNr existing dengan docType SAMA. Cross-docType
               // (PI baru vs Auftrag existing) bukan duplikat — itu workflow normal
               // (auto-delete di server). Webapp-pattern.
+
               const nr = String(d.auftragNr ?? "");
               const dup = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
 
               // Data existing yang sudah masuk proses lanjutan tidak boleh ditimpa.
               const isProtectedExisting = isProtectedExistingAuftrag(e.docType, dup);
 
-              // Duplikat real lama tetap bisa kamu pakai untuk kondisi visual,
-              // tapi nanti kita pisahkan antara "akan ditimpa" dan "hanya info".
+              // Duplikat real: auftragNr existing dengan docType yang sama.
               const isRealDuplicate = !!dup && dup.docType === e.docType;
+
+              // Info-only:
+              // Jika user upload sebagai Auftrag, tetapi nomor ini sudah ada di PROJECT_INFO / READY / dst,
+              // maka card hanya menampilkan informasi, tidak boleh dibuka form detail.
+              const isInfoOnly = e.state === "done" && isProtectedExisting;
+              const canExpand = e.state === "done" && !isInfoOnly;
 
               return (
                 <div key={e.id} className="rounded-lg border overflow-hidden"
@@ -642,13 +648,15 @@ export default function ExtractModal({
                       Bg per-state (webapp): done→emerald, error→red, lain→card. */}
                   <div
                     className={`flex items-center gap-2 px-3 py-2 ${
-                      e.state === "done" && (isRealDuplicate || isProtectedExisting)
-                        ? "cursor-pointer select-none bg-amber-50 dark:bg-amber-900/20"
+                    e.state === "done" && (isRealDuplicate || isProtectedExisting)
+                      ? `${canExpand ? "cursor-pointer" : "cursor-default"} select-none bg-amber-50 dark:bg-amber-900/20`
                       : e.state === "done"  ? "cursor-pointer select-none bg-emerald-50 dark:bg-emerald-900/20"
                       : e.state === "error" ? "bg-red-50 dark:bg-red-900/20"
                       : "bg-[var(--card)]"
                     }`}
-                    onClick={() => { if (e.state === "done") toggleExpand(e.id); }}
+                    onClick={() => {
+                      if (canExpand) toggleExpand(e.id);
+                    }}
                   >
                     {/* Color swatch (per-file) + popover picker — hanya saat done */}
                     {e.state === "done" && e.rowColor && (
@@ -714,18 +722,33 @@ export default function ExtractModal({
                     {e.state === "error" && <span className="text-[11px] text-red-500" title={e.error}>✕ {e.error}</span>}
                     {e.state === "done" && (
                       <>
-                        <select value={e.docType}
+                        <select
+                          value={e.docType}
                           onClick={(ev) => ev.stopPropagation()}
                           onChange={(ev) => setDocType(e.id, ev.target.value as Entry["docType"])}
                           className="text-xs rounded border px-1.5 py-0.5"
-                          style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }}>
+                          style={{
+                            borderColor: "var(--border)",
+                            background: "var(--input-bg)",
+                            color: "var(--input-text)",
+                          }}
+                        >
                           <option value="auftrag">Auftrag</option>
                           <option value="project_info">Project Info</option>
                         </select>
-                        {/* Chevron indikator expand/collapse (toggle via klik header) */}
-                        <span className="text-[11px]" style={{ color: "var(--text-muted)" }} aria-hidden>{isExpanded ? "▲" : "▼"}</span>
+
+                        {canExpand && (
+                          <span
+                            className="text-[11px]"
+                            style={{ color: "var(--text-muted)" }}
+                            aria-hidden
+                          >
+                            {isExpanded ? "▲" : "▼"}
+                          </span>
+                        )}
                       </>
                     )}
+
                     <button onClick={(ev) => { ev.stopPropagation(); removeEntry(e.id); }}
                       className="text-xs transition-colors"
                       style={{ color: "var(--text-muted)" }}
@@ -736,7 +759,7 @@ export default function ExtractModal({
 
                   {/* Summary line (collapsed) — bg menyambung header supaya area
                       atas card 1 warna. Duplikat → amber, normal → emerald. mereka */}
-                  {e.state === "done" && !isExpanded && (
+                  {e.state === "done" && (!isExpanded || isInfoOnly) && (
                     <div
                       className={`px-3 pb-2 text-[11px] flex flex-wrap gap-x-3 gap-y-0.5 ${
                         isRealDuplicate || isProtectedExisting
@@ -762,30 +785,32 @@ export default function ExtractModal({
                       jelaskan save akan menimpa, user edits tetap utuh, klik header
                       untuk edit / ✕ untuk skip. */}
 
-                  {e.state === "done" && !isExpanded && dup && (isRealDuplicate || isProtectedExisting) && (
-                    <div className="px-3 py-2.5 text-[11px] border-t bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30 text-amber-950 dark:text-amber-200">
-                      <div className="font-semibold mb-1 text-amber-800 dark:text-amber-300">
-                        ⚠ Auftrag {String(d.auftragNr)} sudah ada ({dup.status})
+
+                  {e.state === "done" && dup && (isInfoOnly || (!isExpanded && isRealDuplicate)) && (
+                      <div className="px-3 py-2.5 text-[11px] border-t bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-500/30 text-amber-950 dark:text-amber-200">
+                        <div className="font-semibold mb-1 text-amber-800 dark:text-amber-300">
+                        ⚠ Project {String(d.auftragNr)} sudah ada ({dup.status})
                       </div>
 
-                      {isProtectedExisting ? (
+                      {isInfoOnly ? (
                         <div className="leading-relaxed text-amber-900 dark:text-amber-200/90">
-                          Data Auftrag ini sudah berada di proses <strong>{dup.status}</strong>, sehingga file ini
-                          <strong> tidak akan disimpan</strong> dan data existing tidak akan ditimpa.
-                          Klik ✕ untuk menghapus file ini dari daftar upload.
+                          Data Project ini sudah berada di proses <strong>{dup.status}</strong>, sehingga file ini
+                          <strong> tidak akan disimpan</strong> agar tidak ada dua data yang bernomor sama.
+                          Klik <strong>X/Tutup</strong> untuk menutup proses ini.
                         </div>
                       ) : (
                         <div className="leading-relaxed text-amber-900 dark:text-amber-200/90">
-                          Data Auftrag ini sudah ada dan masih bisa diperbarui dari hasil parsing terbaru.
-                          Klik &quot;▼ edit&quot; untuk lihat / edit detail, atau ✕ untuk skip file ini.
+                          Data Project ini sudah ada dan masih bisa diperbarui dari hasil parsing terbaru.
+                          Klik tombol edit untuk lihat / edit detail, atau ✕ untuk skip file ini.
                         </div>
                       )}
                     </div>
                   )}
 
                   {/* Editable grid (expanded) */}
-                  {e.state === "done" && isExpanded && (
+                  {e.state === "done" && isExpanded && !isInfoOnly && (
                     <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
+                  
                     <div className="px-3 pb-3 grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-2">
                       {(e.docType === "project_info" ? PROJECT_INFO_FIELDS : AUFTRAG_FIELDS).map((f) => {
                         const raw = d[f.key];
