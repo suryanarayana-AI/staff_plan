@@ -78,7 +78,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 function fmtDate(d: string | null | undefined): string {
   if (!d) return "–";
-  try { return format(new Date(d), "dd.MM.yy"); } catch { return "–"; }
+  try { return format(new Date(d), "dd.MM.yyyy"); } catch { return "–"; }
 }
 
 function toInputDate(d: string | null | undefined): string {
@@ -152,7 +152,8 @@ function isLateAny(a: Auftrag): boolean {
   return isOvertime(a) || isOverdate(a) || isMissedDeadline(a) || isDeadlineTomorrow(a) || isPiLate(a);
 }
 
-function createManualAuftragDraft(): Auftrag {
+function createManualAuftragDraft(status: "AUFTRAG" | "PROJECT_INFO" = "AUFTRAG"): Auftrag {
+  const isProjectInfo = status === "PROJECT_INFO";
   return {
     id: "__manual_input__",
     auftragNr: "",
@@ -200,14 +201,14 @@ function createManualAuftragDraft(): Auftrag {
     postScript: "",
     overtimeNote: "",
     overdateNote: "",
-    docType: "auftrag",
+    docType: isProjectInfo ? "project_info" : "auftrag",
     sourceFilename: null,
     rowColor: null,
     coordinatorManual: "",
     ket: "",
     confidenceJson: "{}",
     completedAt: null,
-    status: "AUFTRAG",
+    status,
     linkedProjectId: null,
     linkedProject: null,
     auftragPdfPath: null,
@@ -240,6 +241,7 @@ export default function AuftraegePage() {
   const [density,            setDensity]            = useState<Density>("comfortable");
   const [extractOpen,        setExtractOpen]        = useState(false);
   const [manualInputOpen,    setManualInputOpen]    = useState(false);
+  const [manualInputStatus,  setManualInputStatus]  = useState<"AUFTRAG" | "PROJECT_INFO">("AUFTRAG");
   const [savingId,           setSavingId]           = useState<string | null>(null);
   const [sortField,          setSortField]          = useState<string>(getDefaultSort("AUFTRAG").field);
   const [sortDir,            setSortDir]            = useState<"asc" | "desc">(getDefaultSort("AUFTRAG").dir);
@@ -487,34 +489,75 @@ export default function AuftraegePage() {
         ) };
       }
       if (key === "datenToAsia") {
-        return { ...common, align: "center", cell: (a) => {
-          if (!a.datenToAsia) return <span style={{ color: "var(--text-disabled)" }}>–</span>;
-          if (isMissedDeadline(a)) return (
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-red-500/10 focus:outline-none focus:ring-2 focus:ring-red-500/30"
-              title={projectInfoDeadlineTitle(a)}
-              onClick={(e) => { e.stopPropagation(); setLateInfoTarget(a); }}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-              <span className="font-mono text-xs font-semibold text-red-600">{fmtDate(a.datenToAsia)}</span>
-            </button>
-          );
-          if (isDeadlineTomorrow(a)) return (
-            <button
-              type="button"
-              className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors hover:bg-amber-500/10 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-              title={projectInfoDeadlineTitle(a)}
-              onClick={(e) => { e.stopPropagation(); setLateInfoTarget(a); }}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              <span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span>
-            </button>
-          );
-          if (isPiLate(a)) return <span className="inline-flex items-center gap-1"><span className="font-mono text-xs font-semibold text-amber-600">{fmtDate(a.datenToAsia)}</span><span className="rounded bg-amber-500/20 px-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">+{piLateDays(a)}d</span></span>;
-          return <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{fmtDate(a.datenToAsia)}</span>;
-        } };
+        return {
+          ...common,
+          align: "center",
+          cell: (a) => {
+            if (!a.datenToAsia) {
+              return (
+                <span style={{ color: "var(--text-disabled)" }}>
+                  –
+                </span>
+              );
+            }
+
+            if (isMissedDeadline(a)) {
+              return (
+                <button
+                  type="button"
+                  className="rounded px-1 py-0.5 font-mono text-xs font-semibold text-red-600 transition-colors hover:bg-red-500/10 focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                  title={projectInfoDeadlineTitle(a)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLateInfoTarget(a);
+                  }}
+                >
+                  {fmtDate(a.datenToAsia)}
+                </button>
+              );
+            }
+
+            if (isDeadlineTomorrow(a)) {
+              return (
+                <button
+                  type="button"
+                  className="rounded px-1 py-0.5 font-mono text-xs font-semibold text-amber-600 transition-colors hover:bg-amber-500/10 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  title={projectInfoDeadlineTitle(a)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLateInfoTarget(a);
+                  }}
+                >
+                  {fmtDate(a.datenToAsia)}
+                </button>
+              );
+            }
+
+            if (isPiLate(a)) {
+              return (
+                <span className="inline-flex items-center gap-1">
+                  <span className="font-mono text-xs font-semibold text-amber-600">
+                    {fmtDate(a.datenToAsia)}
+                  </span>
+                  <span className="rounded bg-amber-500/20 px-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                    +{piLateDays(a)}d
+                  </span>
+                </span>
+              );
+            }
+
+            return (
+              <span
+                className="font-mono text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {fmtDate(a.datenToAsia)}
+              </span>
+            );
+          },
+        };
       }
+
       if (key === "hoursTotal") {
         return { ...common, align: "right", cell: (a) => {
           const overtime = isOvertime(a);
@@ -1017,6 +1060,7 @@ export default function AuftraegePage() {
               Ctrl+K
             </kbd>
           </button>
+          <UndoRedoButtons />
           {/* Unified Extract PDF — 1 tombol, multi-file + docType per file */}
           <button onClick={() => setExtractOpen(true)}
             title="Extract PDF (Auftrag / Project Info, multi-file)"
@@ -1025,11 +1069,14 @@ export default function AuftraegePage() {
           >
             <UploadIcon />Extract PDF
           </button>
-          <UndoRedoButtons />
-          {activeTab === "AUFTRAG" && (
+          {(activeTab === "AUFTRAG" || activeTab === "PROJECT_INFO") && (
             <button
               type="button"
-              onClick={() => { setSelectedId(null); setManualInputOpen(true); }}
+              onClick={() => {
+                setSelectedId(null);
+                setManualInputStatus(activeTab === "PROJECT_INFO" ? "PROJECT_INFO" : "AUFTRAG");
+                setManualInputOpen(true);
+              }}
               title="Input project manual"
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1 text-xs font-medium opacity-80 hover:opacity-100 transition-all"
               style={{ background: "var(--card)", borderColor: "var(--border)", color: "var(--text-primary)" }}
@@ -1249,10 +1296,10 @@ export default function AuftraegePage() {
       {manualInputOpen && (
         <AuftragSlideOver
           mode="create"
-          auftrag={createManualAuftragDraft()}
+          auftrag={createManualAuftragDraft(manualInputStatus)}
           onClose={() => setManualInputOpen(false)}
           onSaved={async () => {
-            setActiveTab("AUFTRAG");
+            setActiveTab(manualInputStatus);
             await refetchAuftraege();
           }}
         />

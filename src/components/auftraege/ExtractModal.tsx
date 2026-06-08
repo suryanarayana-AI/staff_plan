@@ -109,9 +109,103 @@ function fieldsFromColumns(cols: Col[]): FieldDef[] {
 const AUFTRAG_FIELDS = fieldsFromColumns(AUFTRAG_COLUMNS);
 const PROJECT_INFO_FIELDS = fieldsFromColumns(PROJECT_INFO_COLUMNS);
 
+function dateFromValue(v: unknown): Date | null {
+  const raw = typeof v === "string" ? v.trim() : "";
+  if (!raw) return null;
+
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  const dmy = raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day) return d;
+    return null;
+  }
+
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 function toInputDate(v: unknown): string {
   if (!v || typeof v !== "string") return "";
-  try { return format(new Date(v), "yyyy-MM-dd"); } catch { return ""; }
+  const d = dateFromValue(v);
+  return d ? format(d, "dd.MM.yyyy") : v;
+}
+
+function toPickerDate(v: unknown): string {
+  const d = dateFromValue(v);
+  return d ? format(d, "yyyy-MM-dd") : "";
+}
+
+function dateTextToValue(v: string): string | null {
+  if (!v.trim()) return "";
+  const d = dateFromValue(v);
+  return d ? d.toISOString() : null;
+}
+
+function DateTextInput({
+  value,
+  onChange,
+  className,
+  style,
+}: {
+  value: unknown;
+  onChange: (v: string | null) => void;
+  className: string;
+  style?: React.CSSProperties;
+}) {
+  const pickerRef = useRef<HTMLInputElement>(null);
+
+  function openPicker() {
+    const picker = pickerRef.current as (HTMLInputElement & { showPicker?: () => void }) | null;
+    if (!picker) return;
+    if (picker.showPicker) picker.showPicker();
+    else picker.click();
+  }
+
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        inputMode="numeric"
+        placeholder="dd.mm.yyyy"
+        value={toInputDate(value)}
+        onChange={(ev) => {
+          const parsed = dateTextToValue(ev.target.value);
+          onChange(parsed === null ? ev.target.value : parsed);
+        }}
+        className={`${className} pr-8`}
+        style={style}
+      />
+      <input
+        ref={pickerRef}
+        type="date"
+        value={toPickerDate(value)}
+        onChange={(ev) => onChange(ev.target.value ? new Date(ev.target.value).toISOString() : "")}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="pointer-events-none absolute h-px w-px opacity-0"
+      />
+      <button
+        type="button"
+        onClick={openPicker}
+        title="Pilih tanggal"
+        className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded opacity-70 transition-opacity hover:opacity-100"
+        style={{ color: "var(--input-text)" }}
+      >
+        <svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
+        </svg>
+      </button>
+    </div>
+  );
 }
 
 type SkippedItem = { filename: string; auftragNr: string; reason: string };
@@ -850,10 +944,12 @@ export default function ExtractModal({
                                 </button>
                               </div>
                             ) : f.type === "date" ? (
-                              <input type="date" value={toInputDate(raw)}
-                                onChange={(ev) => updateField(e.id, f.key, ev.target.value ? new Date(ev.target.value).toISOString() : null)}
+                              <DateTextInput
+                                value={raw}
+                                onChange={(next) => updateField(e.id, f.key, next)}
                                 className={`px-1.5 py-1 text-xs rounded border font-mono ${lowConf ? "border-amber-500/60 text-amber-700" : ""}`}
-                                style={lowConf ? undefined : { borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }} />
+                                style={lowConf ? undefined : { borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" }}
+                              />
                             ) : f.type === "number" ? (
                               <input type="number" value={typeof raw === "number" ? raw : (raw ? Number(raw) : 0)}
                                 onChange={(ev) => updateField(e.id, f.key, Number(ev.target.value))}

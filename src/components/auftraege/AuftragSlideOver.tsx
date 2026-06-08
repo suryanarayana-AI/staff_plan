@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { format } from "date-fns";
 import type { Auftrag } from "@/types";
 import InfoBadge from "./InfoBadge";
@@ -199,20 +199,47 @@ function statusToLayout(status: string): LayoutMode {
   return "full";
 }
 
-// Date helpers — webapp pakai DD.MM.YYYY display, ISO untuk DB. staff_plan
-// pakai ISO datetime di DB, jadi konversi date input ↔ ISO.
-function isoToDateInput(s: string | null | undefined): string {
-  if (!s) return "";
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return "";
-  return format(d, "yyyy-MM-dd");
+// Date helpers: tampil/edit sebagai dd.mm.yyyy, simpan tetap ISO untuk DB.
+function dateFromValue(s: string | null | undefined): Date | null {
+  const raw = (s ?? "").trim();
+  if (!raw) return null;
+
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  const dmy = raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day) return d;
+    return null;
+  }
+
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function isoToDisplay(s: string | null | undefined): string {
+function dateToInputDisplay(s: string | null | undefined): string {
   if (!s) return "";
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return "";
-  return format(d, "dd.MM.yyyy");
+  const d = dateFromValue(s);
+  return d ? format(d, "dd.MM.yyyy") : s;
+}
+
+function dateToPickerValue(s: string | null | undefined): string {
+  const d = dateFromValue(s);
+  return d ? format(d, "yyyy-MM-dd") : "";
+}
+
+function dateToIso(s: string): string | null {
+  const raw = s.trim();
+  if (!raw) return "";
+  const d = dateFromValue(raw);
+  return d ? d.toISOString() : null;
 }
 
 // pickUniqueColor + PROJECT_COLOR_PALETTE di-import dari @/lib/colors —
@@ -229,6 +256,61 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
         {children}
       </span>
       <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
+    </div>
+  );
+}
+
+function DateTextInput({
+  value,
+  onChange,
+  className,
+  style,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  className: string;
+  style?: React.CSSProperties;
+}) {
+  const pickerRef = useRef<HTMLInputElement>(null);
+
+  function openPicker() {
+    const picker = pickerRef.current as (HTMLInputElement & { showPicker?: () => void }) | null;
+    if (!picker) return;
+    if (picker.showPicker) picker.showPicker();
+    else picker.click();
+  }
+
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        inputMode="numeric"
+        placeholder="dd.mm.yyyy"
+        value={dateToInputDisplay(value)}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${className} pr-9`}
+        style={style}
+      />
+      <input
+        ref={pickerRef}
+        type="date"
+        value={dateToPickerValue(value)}
+        onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : "")}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="pointer-events-none absolute h-px w-px opacity-0"
+      />
+      <button
+        type="button"
+        onClick={openPicker}
+        title="Pilih tanggal"
+        className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded opacity-70 transition-opacity hover:opacity-100"
+        style={{ color: "var(--input-text)" }}
+      >
+        <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
+        </svg>
+      </button>
     </div>
   );
 }
@@ -319,10 +401,9 @@ function FieldInput({
   }
   if (type === "date") {
     return (
-      <input
-        type="date"
-        value={isoToDateInput(value)}
-        onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : "")}
+      <DateTextInput
+        value={value}
+        onChange={onChange}
         className={baseCls}
         style={borderStyle}
       />
@@ -351,7 +432,7 @@ function FieldDisplay({ value, confidence, type }: { value: string; confidence?:
     );
   }
   const empty = !value || value === "-";
-  const displayValue = type === "date" ? isoToDisplay(value) : value;
+  const displayValue = type === "date" ? dateToInputDisplay(value) : value;
   return (
     <div
       title={confidence ? `Confidence: ${confidence}` : undefined}
@@ -474,6 +555,13 @@ export default function AuftragSlideOver({
         patch[k] = n;
       } else if (type === "boolean") {
         patch[k] = values[k] === "true";
+      } else if (type === "date") {
+        const iso = dateToIso(values[k] ?? "");
+        if (iso === null) {
+          setError(`Field "${k}" harus format dd.mm.yyyy.`);
+          return;
+        }
+        patch[k] = iso;
       } else {
         patch[k] = values[k];
       }
@@ -487,10 +575,11 @@ export default function AuftragSlideOver({
         setError("Projekt No wajib diisi.");
         return;
       }
+      const createStatus = auftrag.status === "PROJECT_INFO" ? "PROJECT_INFO" : "AUFTRAG";
       patch.auftragNr = auftragNr;
       patch.projektNo = auftragNr;
-      patch.status = "AUFTRAG";
-      patch.docType = "auftrag";
+      patch.status = createStatus;
+      patch.docType = createStatus === "PROJECT_INFO" ? "project_info" : "auftrag";
     }
     if (Object.keys(patch).length === 0) { setEditing(false); return; }
 
