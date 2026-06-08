@@ -457,11 +457,124 @@ def _fill_from_text(result, text):
     if bl_names:
         result["bereichsleitung"] = ", ".join(sorted(set(bl_names)))
 
+# helper untuk parsing project video (PDF Video)
+def _pick(text, pattern, default=""):
+    m = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
+    return m.group(1).strip() if m else default
+
+def _parse_number(value):
+    if value is None:
+        return 0
+    cleaned = re.sub(r"[^\d.,]", "", str(value)).replace(",", ".")
+    if not cleaned:
+        return 0
+    try:
+        return int(float(cleaned))
+    except Exception:
+        return 0
+
+def _is_video_auftrag(text):
+    """
+    Deteksi Auftrag tipe Video.
+    Contoh PDF punya:
+    - AUFTRAG-NR.
+    - Daten to HMQ ASIA
+    - HMQ ASIA
+    - Videos
+    """
+    if not text:
+        return False
+
+    return (
+        re.search(r"AUFTRAG-NR\.?:", text, re.IGNORECASE) is not None
+        and re.search(r"Daten\s+to\s+HMQ\s+ASIA", text, re.IGNORECASE) is not None
+        and re.search(r"\bHMQ\s+ASIA\b", text, re.IGNORECASE) is not None
+        and re.search(r"\bVideos\b", text, re.IGNORECASE) is not None
+    )
+
+def _parse_video_auftrag(text, doc_type="auftrag"):
+    """
+    Parser khusus PDF Auftrag tipe Video.
+    Mapping:
+      AUFTRAG-NR.              -> auftragNr / projektNo
+      Projekt ID + Projektname -> projektname
+      Videos                   -> format Video + video True
+      Daten to HMQ ASIA        -> datenToAsia
+      Daten from HMQ ASIA      -> datenFromAsia
+      Datenabgabe to Kunde     -> datenabgabe
+      Total                    -> hoursTotal
+      hoursTotal / 8           -> collum
+    """
+    auftrag_nr = _pick(
+        text,
+        r"AUFTRAG-NR\.?:\s*([A-Z0-9_-]+)"
+    )
+
+    projekt_id = _pick(
+        text,
+        r"Projekt\s*ID:\s*([^\n\r]+)"
+    )
+
+    projekt_name = _pick(
+        text,
+        r"Projektname:\s*([^\n\r]+)"
+    )
+
+    bereichsleitung = _pick(
+        text,
+        r"Bereichsleitung:\s*(?:☒|☑|☐|□|x|X)?\s*([A-ZÄÖÜ]{2,10})\b"
+    )
+
+    daten_to_hmq_asia = _pick(
+        text,
+        r"Daten\s+to\s+HMQ\s+ASIA:\s*(\d{2}\.\d{2}\.\d{2,4})"
+    )
+
+    daten_from_hmq_asia = _pick(
+        text,
+        r"Daten\s+from\s+HMQ\s+ASIA:\s*(\d{2}\.\d{2}\.\d{2,4})"
+    )
+
+    datenabgabe_kunde = _pick(
+        text,
+        r"Datenabgabe\s+to\s+Kunde:\s*(\d{2}\.\d{2}\.\d{2,4})"
+    )
+
+    total_hours = _parse_number(
+        _pick(text, r"(?:^|\n)\s*Total\s+(\d+(?:[.,]\d+)?)\b")
+    )
+
+    collum = int((total_hours + 7) // 8) if total_hours > 0 else 0
+
+    return {
+        "auftragNr": auftrag_nr,
+        "projektNo": auftrag_nr,
+
+        "projektname": ", ".join(
+            [x for x in [projekt_id, projekt_name] if x]
+        ),
+
+        "format": "Video",
+        "bereichsleitung": bereichsleitung,
+        "video": True,
+
+        "datenToAsia": parse_german_date(daten_to_hmq_asia),
+        "datenFromAsia": parse_german_date(daten_from_hmq_asia),
+        "datenabgabe": parse_german_date(datenabgabe_kunde),
+
+        "hoursTotal": total_hours,
+        "collum": collum,
+
+        "docType": "doc_type",
+        "status": "PROJECT_INFO" if doc_type == "project_info" else "AUFTRAG",
+    }
+
 
 # ── Main parser ────────────────────────────────────────────────────────────────
 
-def extract(filepath):
+def extract(filepath, doc_type="auftrag"):
     result = {}
+    raw_text = ""
 
     # Track which libraries are missing so route.ts can surface warnings
     missing = []
@@ -495,9 +608,12 @@ def extract(filepath):
                     t = page.extract_text()
                     if t:
                         raw_text += t + "\n"
+
             _fill_from_text(result, raw_text)
+
         except Exception as e:
             result["_pdfplumber_error"] = str(e)
+
 
     # 2. Highlight extraction with fitz (higher accuracy for dates/hours)
     if HAS_FITZ:
@@ -555,6 +671,14 @@ def extract(filepath):
                 doc.close()
         except Exception as e:
             result["_fitz_error"] = str(e)
+    
+    # 2b. Video Auftrag override
+    # Jalankan setelah text + highlight parser supaya field khusus Video
+    # menang atas default parser Auftrag biasa, terutama format yang bisa
+    # fallback ke PLA.
+    if raw_text and _is_video_auftrag(raw_text):
+        video_data = _parse_video_auftrag(raw_text, doc_type)
+        result.update({k: v for k, v in video_data.items() if v not in ("", None)})
 
     # 3. Derived fields
     # auftragNr: nama file adalah sumber paling reliable (sudah di-set di atas).
@@ -599,7 +723,11 @@ if __name__ == "__main__":
         print(json.dumps({"error": "Usage: python extract-auftrag.py <pdf_path>"}))
         sys.exit(1)
     try:
-        data = extract(sys.argv[1])
+        doc_type_arg = "auftrag" 
+        if len(sys.argv) >= 3:
+            doc_type_arg = sys.argv[2]
+        data =extract(sys.argv[1], doc_type_arg)
+        
         print(json.dumps(data, ensure_ascii=False))
     except Exception as e:
         print(json.dumps({"error": str(e)}))

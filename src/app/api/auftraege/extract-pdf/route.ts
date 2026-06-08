@@ -55,12 +55,13 @@ export async function POST(req: NextRequest) {
     // Run Python extraction script
     let stdout: string, stderr: string;
     try {
-      const result = await execFileAsync(PYTHON_CMD, [scriptPath, tmpPath], {
+      const docType = String(formData.get("docType") || "auftrag");
+      const result = await execFileAsync(PYTHON_CMD, [scriptPath, tmpPath, docType], {
         timeout: 30000,
         maxBuffer: 10 * 1024 * 1024, // 10 MB — large PDFs can produce verbose output
         encoding: "utf8",            // decode stdout sebagai UTF-8
         // Paksa Python menulis stdout UTF-8 (Windows default cp1252 → mojibake
-        // ß/ü/ä/ö jadi �). Wajib supaya nama Jerman utuh sampai DB/UI.
+        // ß/ü/ä/ö jadi). Wajib supaya nama Jerman utuh sampai DB/UI.
         env: { ...process.env, PYTHONIOENCODING: "utf-8" },
       });
       stdout = result.stdout;
