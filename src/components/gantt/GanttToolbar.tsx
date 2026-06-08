@@ -14,6 +14,7 @@ type Props = {
   canZoomOut: boolean;
   onAddAssignment: () => void;
   onAddLeave: () => void;
+  onGenerateFromOnProcess: () => void;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
@@ -48,7 +49,7 @@ const hoverOut = (e: React.MouseEvent) => {
 export default function GanttToolbar({
   viewMode, config, onViewModeChange,
   onZoomIn, onZoomOut, canZoomIn, canZoomOut,
-  onAddAssignment, onAddLeave,
+  onAddAssignment, onAddLeave, onGenerateFromOnProcess,
   onPrev, onNext, onToday,
   canUndo, canRedo, onUndo, onRedo,
   filterEmployeeId, filterProjectId,
@@ -432,6 +433,24 @@ export default function GanttToolbar({
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>Add Izin / Leave</div>
                 <div className="text-[10px] leading-tight mt-0.5" style={{ color: "var(--text-muted)" }}>Full day, setengah hari, atau per jam</div>
+              </div>
+            </button>
+
+            <div className="mx-3 my-0.5 border-t" style={dividerStyle} />
+
+            <button role="menuitem" onClick={() => { setAddMenuOpen(false); onGenerateFromOnProcess(); }}
+              className="flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors"
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = ""; }}
+            >
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-emerald-600 text-white">
+                <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+                </svg>
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>Generate dari On Process</div>
+                <div className="text-[10px] leading-tight mt-0.5" style={{ color: "var(--text-muted)" }}>Buat bar otomatis: To Customer − COLLUM (hari kerja)</div>
               </div>
             </button>
           </div>

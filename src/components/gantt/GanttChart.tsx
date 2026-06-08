@@ -687,6 +687,27 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
     }
   }, [pushUndo, addToast, makeFetchSignal]);
 
+  // --- Generate ganttbar otomatis dari auftrag On Process ---
+  const handleGenerateFromOnProcess = useCallback(async () => {
+    try {
+      const res = await fetch("/api/planning/generate-from-onprocess", { method: "POST" });
+      if (!res.ok) throw new Error(`Server responded with ${res.status}`);
+      const r = await res.json();
+      // Refetch assignment terbaru lalu jadikan state (lewat undo stack).
+      const fresh = await fetch(API_ASSIGNMENTS).then((x) => x.json());
+      pushUndo(fresh);
+      const parts = [`${r.created} dibuat`, `${r.updated} diperbarui`];
+      if (r.skipped?.length) parts.push(`${r.skipped.length} dilewati`);
+      addToast("success", `On Process → Planning: ${parts.join(", ")}.`);
+      if (r.skipped?.length) {
+        console.warn("[GanttChart] On Process dilewati:", r.skipped);
+      }
+    } catch (err) {
+      console.error("[GanttChart] handleGenerateFromOnProcess failed:", err);
+      addToast("error", "Gagal generate dari On Process.");
+    }
+  }, [pushUndo, addToast]);
+
   return (
     <div className="gantt-panel flex h-full flex-col">
       <GanttToolbar
@@ -697,6 +718,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
         canZoomOut={canZoomOut}
         onAddAssignment={() => { setEditingAssignment(null); setPrefilledEmployeeId(""); setPrefilledStartDate(null); setModalOpen(true); }}
         onAddLeave={() => { setEditingLeave(null); setPrefilledEmployeeId(""); setPrefilledStartDate(null); setPrefilledStartMinute(undefined); setPrefilledEndMinute(undefined); setLeaveModalOpen(true); }}
+        onGenerateFromOnProcess={handleGenerateFromOnProcess}
         onPrev={handlePrev} onNext={handleNext} onToday={handleToday}
         canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
         filterEmployeeId={filterEmployeeId} filterProjectId={filterProjectId}
