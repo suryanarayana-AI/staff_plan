@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { pickUniqueColor } from "@/lib/colors";
 import { requireWriter, getCurrentUser } from "@/lib/authz";
 import { publish } from "@/lib/eventBus";
+import { isProjectVideoIdentity, isSameProjectName } from "@/lib/auftragFormat";
 
 // Route ini mencerminkan state DB yang sering berubah (extract/hapus/pindah).
 // Paksa dinamis supaya GET TIDAK pernah di-cache (Full Route/Data Cache) —
@@ -99,9 +100,18 @@ export async function POST(req: NextRequest) {
     //    parse PDF) → TIMPA parser fields, preserve user edits. Kalau create
     //    manual (tanpa flag upsert) → tetap return 409 supaya tidak menimpa
     //    data lama dengan field kosong. ───────────────────────────────────────
-    const existing = await prisma.auftrag.findUnique({
+    const existingCandidates = await prisma.auftrag.findMany({
       where: { auftragNr: body.auftragNr },
+      orderBy: { createdAt: "desc" },
     });
+    const isProjectVideo = isProjectVideoIdentity(
+      body.docType ?? "auftrag",
+      typeof body.format === "string" ? body.format : "",
+      Boolean(body.video),
+    );
+    const existing = isProjectVideo
+      ? existingCandidates.find((a) => isSameProjectName(a.projektname, String(body.projektname ?? "")))
+      : existingCandidates[0];
 
     // Helper: bila record yang disimpan adalah Project Info (docType=project_info)
     // DAN punya projektNo — hapus baris Auftrag (status=AUFTRAG) dengan projektNo
@@ -110,6 +120,22 @@ export async function POST(req: NextRequest) {
     const projektNo = body.projektNo ? String(body.projektNo) : "";
     async function autoDeleteAuftragSiblings(): Promise<number> {
       if (!isPI || !projektNo) return 0;
+      if (isProjectVideo) {
+        const siblings = await prisma.auftrag.findMany({
+          where: {
+            auftragNr: String(body.auftragNr),
+            status: "AUFTRAG",
+            ...(existing ? { NOT: { id: existing.id } } : {}),
+          },
+          select: { id: true, projektname: true },
+        });
+        const ids = siblings
+          .filter((a) => isSameProjectName(a.projektname, String(body.projektname ?? "")))
+          .map((a) => a.id);
+        if (ids.length === 0) return 0;
+        const res = await prisma.auftrag.deleteMany({ where: { id: { in: ids } } });
+        return res.count;
+      }
       const res = await prisma.auftrag.deleteMany({
         where: {
           projektNo,
@@ -124,7 +150,7 @@ export async function POST(req: NextRequest) {
     if (existing) {
       if (body.upsert === true) {
         const updated = await prisma.auftrag.update({
-          where: { auftragNr: body.auftragNr },
+          where: { id: existing.id },
           data: parserData as Parameters<typeof prisma.auftrag.update>[0]["data"],
           include: { linkedProject: true },
         });
