@@ -109,9 +109,12 @@ export async function POST(req: NextRequest) {
       typeof body.format === "string" ? body.format : "",
       Boolean(body.video),
     );
+    const manualProjectInfoTarget = !isProjectVideo && (body.docType ?? "auftrag") === "project_info"
+      ? existingCandidates.find((a) => a.status === "AUFTRAG")
+      : undefined;
     const existing = isProjectVideo
       ? existingCandidates.find((a) => isSameProjectName(a.projektname, String(body.projektname ?? "")))
-      : existingCandidates[0];
+      : manualProjectInfoTarget ?? existingCandidates[0];
 
     // Helper: bila record yang disimpan adalah Project Info (docType=project_info)
     // DAN punya projektNo — hapus baris Auftrag (status=AUFTRAG) dengan projektNo
@@ -148,6 +151,35 @@ export async function POST(req: NextRequest) {
     }
 
     if (existing) {
+      const shouldPromoteManualProjectInfo =
+        body.upsert !== true &&
+        isPI &&
+        !isProjectVideo &&
+        existing.status === "AUFTRAG";
+
+      if (shouldPromoteManualProjectInfo) {
+        const manualData: Record<string, unknown> = {
+          ...parserData,
+          status: "PROJECT_INFO",
+          docType: "project_info",
+          coordinator: body.coordinator || existing.coordinator || "",
+          coordinatorManual: body.coordinatorManual || existing.coordinatorManual || "",
+          ket: body.ket || existing.ket || "",
+          bemerkungen: body.bemerkungen || existing.bemerkungen || "",
+        };
+        if (body.rowColor) manualData.rowColor = body.rowColor;
+
+        const updated = await prisma.auftrag.update({
+          where: { id: existing.id },
+          data: manualData as Parameters<typeof prisma.auftrag.update>[0]["data"],
+          include: { linkedProject: true },
+        });
+        const _deletedAuftrag = await autoDeleteAuftragSiblings();
+        const me = await getCurrentUser();
+        publish("auftrag.updated", { id: updated.id, auftragNr: updated.auftragNr }, me?.name);
+        return NextResponse.json({ ...updated, _overwritten: true, _promotedFromAuftrag: true, _deletedAuftrag });
+      }
+
       if (body.upsert === true) {
         const updated = await prisma.auftrag.update({
           where: { id: existing.id },
