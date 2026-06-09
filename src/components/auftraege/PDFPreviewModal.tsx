@@ -164,7 +164,7 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
     <>
       {/* Backdrop — webapp bg-black/60 + blur */}
       <div
-        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 z-50 bg-black/60"
         onClick={() => !saving && onCancel()}
       />
 

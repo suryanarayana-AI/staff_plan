@@ -575,7 +575,7 @@ export default function ExtractModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
+      <div className="fixed inset-0 z-50 bg-black/50" onClick={handleClose} />
       <div className="fixed left-1/2 top-[8vh] z-50 w-full max-w-3xl -translate-x-1/2 px-4" role="dialog" aria-label="Extract PDF">
         <div className="rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[84vh]" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}>
           {/* Header */}
