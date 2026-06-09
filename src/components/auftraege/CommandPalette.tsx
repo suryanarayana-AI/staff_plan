@@ -188,7 +188,7 @@ export default function CommandPalette({
     <>
       {/* Backdrop — webapp pattern bg-black/60 + blur */}
       <div
-        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 z-50 bg-black/60"
         onClick={onClose}
       />
 

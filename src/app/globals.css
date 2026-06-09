@@ -205,9 +205,15 @@
   text-align: left;
 }
 
-/* ── Dark mode: input bg-white override ──────────────────────────────────────
-   Komponen auftraege & matrix masih pakai bg-white di input/select.
-   Override global ini menangani semua input tanpa perlu refactor per-file. */
+/* ── Electron: fix input focus lost after delete/modal close ──────────────
+   Di Electron Windows, setelah operasi async (delete, save), input elements
+   terkadang kehilangan kemampuan menerima focus karena IME context reset.
+   Solusi: paksa -webkit-user-select dan user-select pada semua input. */
+input, textarea, select {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
 .dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
 .dark textarea,
 .dark select {
