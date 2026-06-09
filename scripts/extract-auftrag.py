@@ -565,7 +565,10 @@ def _parse_video_auftrag(text, doc_type="auftrag"):
         "hoursTotal": total_hours,
         "collum": collum,
 
-        "docType": "doc_type",
+        # Auto warna merah untuk project Video
+        "rowColor": "red",
+
+        "docType": doc_type,
         "status": "PROJECT_INFO" if doc_type == "project_info" else "AUFTRAG",
     }
 
