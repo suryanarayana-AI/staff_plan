@@ -50,9 +50,26 @@ function hasNr(no: string): boolean {
   const t = no.trim();
   return t !== "" && t !== "-";
 }
+
 function normalizeDocType(v: unknown): "auftrag" | "project_info" {
   return v === "project_info" ? "project_info" : "auftrag";
 }
+
+function isVideoFormatValue(value: unknown): boolean {
+  return String(value ?? "").trim().toLowerCase() === "video";
+}
+
+function applyVideoRowColor(data: Record<string, unknown>): Record<string, unknown> {
+  if (isVideoFormatValue(data.format) || b(data.video)) {
+    return {
+      ...data,
+      rowColor: "red",
+    };
+  }
+
+  return data;
+}
+
 function parseDateValue(v: unknown): Date | null | undefined {
   if (v === null) return null;
   if (typeof v === "string" && v.trim() === "") return null;
@@ -139,6 +156,11 @@ function parserFields(d: Record<string, unknown>, filename: string): Record<stri
     docType: normalizeDocType(d.docType),
     video: b(d.video),
   };
+
+  if (typeof d.rowColor === "string" && d.rowColor.trim() !== "") {
+    out.rowColor = d.rowColor;
+  }
+
   for (const f of PARSER_STR_FIELDS) out[f] = s(d[f]);
   for (const f of PARSER_NUM_FIELDS) out[f] = n(d[f]);
   // hoursTotal fallback ke budget3D (kompat dengan POST lama).
@@ -149,7 +171,8 @@ function parserFields(d: Record<string, unknown>, filename: string): Record<stri
   }
   const cj = confidenceJson(d);
   if (cj !== undefined) out.confidenceJson = cj;
-  return out;
+
+  return applyVideoRowColor(out);
 }
 
 /** Field user-curated — hanya di-set saat CREATE; PRESERVED saat upsert.
@@ -176,7 +199,12 @@ function initialUserFields(d: Record<string, unknown>): Record<string, unknown> 
     specialistStahl: s(d.specialistStahl),
     specialistPipa: s(d.specialistPipa),
     specialistLantai: s(d.specialistLantai),
-    rowColor: typeof d.rowColor === "string" ? d.rowColor : null,
+    rowColor:
+    isVideoFormatValue(d.format) || b(d.video)
+      ? "red"
+      : typeof d.rowColor === "string"
+        ? d.rowColor
+        : null,
   };
   // tanggalMulai (date) — set kalau ada & valid.
   if (d.tanggalMulai) {
@@ -448,6 +476,11 @@ export async function POST(req: NextRequest) {
         }
       }
     }
+    
+    if (isVideoFormatValue(k.d.format) || b(k.d.video)) {
+      uf.rowColor = "red";
+    }
+    
     plan.push({
       kind: "create",
       auftragNr: k.auftragNr,

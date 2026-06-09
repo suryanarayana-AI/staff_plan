@@ -371,15 +371,39 @@ export default function ExtractModal({
         try { const p = await res.json(); msg = p.error || msg; } catch { /**/ }
         throw new Error(msg);
       }
+
       const { extracted } = await res.json();
       const cleaned = Object.fromEntries(
         Object.entries(extracted as Extracted).filter(([k]) => !k.startsWith("_")),
       );
 
+      const isVideoExtract =
+        String(cleaned.format ?? "").trim().toLowerCase() === "video" ||
+        cleaned.video === true ||
+        cleaned.rowColor === "red";
+
+      const parserColor =
+        typeof cleaned.rowColor === "string" && cleaned.rowColor.trim()
+          ? cleaned.rowColor
+          : null;
+
       // Resolve warna baris untuk file ini. Kalau projektNo di-parse → coba
       // inherit dari sibling sebatch / project DB; kalau tidak → allocate unik.
+      // Khusus Format Video: preview langsung merah, jangan pakai warna auto/inherit.
       const projektNo = String(cleaned.projektNo ?? "");
-      const { color, inheritedFrom } = resolveColor(projektNo);
+      const resolved = resolveColor(projektNo);
+
+      const color = isVideoExtract
+        ? "#ef4444"
+        : parserColor || resolved.color;
+
+      const inheritedFrom = isVideoExtract
+        ? undefined
+        : resolved.inheritedFrom;
+
+      if (isVideoExtract) {
+        cleaned.rowColor = "red";
+      }    
 
       // Inheritance koord: kalau file ini PI (default docType auftrag, tapi user
       // bisa toggle) dan ada Auftrag DB dengan projektNo sama yang berkoord,
@@ -404,6 +428,7 @@ export default function ExtractModal({
             ? { ...e, state: "done", data: cleaned, rowColor: color, colorInheritedFrom: inheritedFrom, koordinatorInheritedFrom }
             : e,
         ),
+
       );
     } catch (err) {
       setEntries((prev) => prev.map((e) => e.id === entry.id ? { ...e, state: "error", error: (err as Error).message } : e));
