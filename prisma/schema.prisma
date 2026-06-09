@@ -229,7 +229,7 @@ model ProjectSpecRequirement {
 
 model Auftrag {
   id                String   @id @default(cuid())
-  auftragNr         String   @unique
+  auftragNr         String
   projektNo         String   @default("")
   projektort        String   @default("")
   projektname       String   @default("")

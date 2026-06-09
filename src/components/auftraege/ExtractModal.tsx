@@ -24,6 +24,7 @@ import MultiStaffPicker from "./MultiStaffPicker";
 import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor, PROJECT_COLOR_PALETTE } from "@/lib/colors";
 import { AUFTRAG_COLUMNS, PROJECT_INFO_COLUMNS, type Col } from "@/lib/auftragColumns";
+import { isProjectVideoIdentity, isSameProjectName } from "@/lib/auftragFormat";
 
 type Extracted = Record<string, unknown>;
 
@@ -45,6 +46,7 @@ type Entry = {
 /** Info project existing di DB dengan projectNo/auftragNr sama — dipakai untuk
  *  badge "AKAN DITIMPA" (duplikat real) + lookup koord & warna inheritance. */
 type DuplicateInfo = {
+  auftragNr: string;
   docType: string;
   status: string;
   projektname: string;
@@ -251,7 +253,7 @@ export default function ExtractModal({
   //   - Badge "⚠ AKAN DITIMPA" (real duplikat: auftragNr+docType sama)
   //   - Inherit koordinator otomatis saat PI baru disimpan untuk projektNo
   //     yang sudah punya Auftrag berkoordinator.
-  const [existingByNr, setExistingByNr] = useState<Map<string, DuplicateInfo>>(new Map());
+  const [existingByNr, setExistingByNr] = useState<Map<string, DuplicateInfo[]>>(new Map());
   // projektNo → DuplicateInfo (pertama yang ditemukan dengan koord valid) —
   // untuk inherit koord saat parsing PI baru.
   const [existingByprojektNo, setExistingByprojektNo] = useState<Map<string, DuplicateInfo>>(new Map());
@@ -272,11 +274,12 @@ export default function ExtractModal({
         }>;
         if (cancelled) return;
         const used = new Set<string>();
-        const byNr = new Map<string, DuplicateInfo>();
+        const byNr = new Map<string, DuplicateInfo[]>();
         const byPid = new Map<string, DuplicateInfo>();
         for (const a of arr) {
           if (a.rowColor) used.add(a.rowColor.toUpperCase());
           const info: DuplicateInfo = {
+            auftragNr: a.auftragNr ?? "",
             docType: a.docType ?? "auftrag",
             status: a.status,
             projektname: a.projektname ?? "",
@@ -284,7 +287,11 @@ export default function ExtractModal({
             projektNo: a.projektNo ?? "",
             rowColor: a.rowColor,
           };
-          if (a.auftragNr) byNr.set(a.auftragNr, info);
+          if (a.auftragNr) {
+            const list = byNr.get(a.auftragNr) ?? [];
+            list.push(info);
+            byNr.set(a.auftragNr, list);
+          }
           if (a.projektNo) {
             const prev = byPid.get(a.projektNo);
             const prevHasKoord = !!(prev?.coordinator && prev.coordinator !== "");
@@ -476,8 +483,7 @@ export default function ExtractModal({
     for (const e of entries) {
       if (e.state !== "done" || !e.data) continue;
       if (autoHandledRef.current.has(e.id)) continue;
-      const nr = String(e.data.auftragNr ?? "");
-      const dupInfo = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
+      const dupInfo = findDuplicateInfo(e);
       const isRealDup = !!dupInfo && dupInfo.docType === e.docType;
       autoHandledRef.current.add(e.id);
       if (isRealDup) { if (nextExpanded.delete(e.id)) changed = true; }
@@ -504,10 +510,23 @@ export default function ExtractModal({
   function shouldSkipSave(e: Entry): boolean {
     if (e.state !== "done" || !e.data) return true;
 
-    const nr = String(e.data.auftragNr ?? "");
-    const dup = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
+    const dup = findDuplicateInfo(e);
 
     return isProtectedExistingAuftrag(e.docType, dup);
+  }
+
+  function findDuplicateInfo(e: Entry): DuplicateInfo | undefined {
+    if (e.state !== "done" || !e.data) return undefined;
+    const nr = String(e.data.auftragNr ?? "");
+    if (!nr || nr === "-") return undefined;
+
+    const candidates = existingByNr.get(nr) ?? [];
+    if (isProjectVideoIdentity(e.docType, String(e.data.format ?? ""), Boolean(e.data.video))) {
+      const projectName = String(e.data.projektname ?? "");
+      return candidates.find((dup) => isSameProjectName(dup.projektname, projectName));
+    }
+
+    return candidates.find((dup) => dup.docType === e.docType) ?? candidates[0];
   }
 
   const doneEntries = entries.filter(
@@ -592,7 +611,7 @@ export default function ExtractModal({
       deleted?: number;
       skipped?: SkippedItem[];
       warnings?: string[];
-      savedRows?: { id: string; auftragNr: string; kind: "create" | "update" }[];
+      savedRows?: { id: string; auftragNr: string; filename?: string; kind: "create" | "update" }[];
     };
 
     let resp: BulkResp = { ok: false };
@@ -619,13 +638,15 @@ export default function ExtractModal({
     // Map by auftragNr → entry file. Failed di sini tidak dihitung sebagai
     // gagal-simpan-data (data sudah aman; PDF hanyalah lampiran).
     if (resp.ok && resp.savedRows) {
+      const byFilename = new Map<string, File>();
       const byNr = new Map<string, File>();
       for (const e of doneEntries) {
         const nr = (e.data?.auftragNr as string) || "";
+        byFilename.set(e.file.name, e.file);
         if (nr) byNr.set(nr, e.file);
       }
       for (const row of resp.savedRows) {
-        const file = byNr.get(row.auftragNr);
+        const file = (row.filename ? byFilename.get(row.filename) : undefined) ?? byNr.get(row.auftragNr);
         if (!file) continue;
         try {
           const pfd = new FormData(); pfd.append("file", file);
@@ -712,7 +733,7 @@ export default function ExtractModal({
               // (auto-delete di server). Webapp-pattern.
 
               const nr = String(d.auftragNr ?? "");
-              const dup = nr && nr !== "-" ? existingByNr.get(nr) : undefined;
+              const dup = findDuplicateInfo(e);
 
               // Data existing yang sudah masuk proses lanjutan tidak boleh ditimpa.
               const isProtectedExisting = isProtectedExistingAuftrag(e.docType, dup);

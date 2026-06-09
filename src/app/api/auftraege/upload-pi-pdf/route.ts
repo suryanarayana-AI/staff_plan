@@ -7,6 +7,7 @@ import os from "os";
 import { prisma } from "@/lib/prisma";
 import { pickUniqueColor } from "@/lib/colors";
 import { requireWriter } from "@/lib/authz";
+import { isProjectVideoIdentity, isSameProjectName } from "@/lib/auftragFormat";
 
 const execFileAsync = promisify(execFile);
 const PYTHON_CMD = process.platform === "win32" ? "python" : "python3";
@@ -69,17 +70,28 @@ export async function POST(req: NextRequest) {
     const projektNo = (extracted.projektNo as string) || "";
     const auftragNr = (extracted.auftragNr as string) || `PI_${Date.now()}`;
     const cleaned = Object.fromEntries(Object.entries(extracted).filter(([k]) => !k.startsWith("_")));
+    const projectName = String(cleaned.projektname ?? "");
+    const isProjectVideo = isProjectVideoIdentity(
+      "project_info",
+      typeof cleaned.format === "string" ? cleaned.format : "",
+      Boolean(cleaned.video),
+    );
 
     // ── 2. Match existing Auftraege by projektNo ────────────────────────────
     const existing = projektNo
       ? await prisma.auftrag.findMany({
-          where: { projektNo, status: { in: ["AUFTRAG", "PROJECT_INFO"] } },
+          where: isProjectVideo
+            ? { auftragNr, status: { in: ["AUFTRAG", "PROJECT_INFO"] } }
+            : { projektNo, status: { in: ["AUFTRAG", "PROJECT_INFO"] } },
           orderBy: { createdAt: "desc" },
         })
       : [];
+    const matchingExisting = isProjectVideo
+      ? existing.filter((a) => isSameProjectName(a.projektname, projectName))
+      : existing;
 
-    const newEntries = existing.filter((a) => a.status === "AUFTRAG");
-    const piEntries  = existing.filter((a) => a.status === "PROJECT_INFO");
+    const newEntries = matchingExisting.filter((a) => a.status === "AUFTRAG");
+    const piEntries  = matchingExisting.filter((a) => a.status === "PROJECT_INFO");
 
     let targetId: string;
     let action: "updated" | "created";

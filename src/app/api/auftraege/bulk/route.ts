@@ -19,6 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { requireWriter, getCurrentUser } from "@/lib/authz";
 import { publish } from "@/lib/eventBus";
 import { AUFTRAG_COLUMNS, PROJECT_INFO_COLUMNS } from "@/lib/auftragColumns";
+import { isProjectVideoIdentity, isSameProjectName, normalizeProjectName } from "@/lib/auftragFormat";
 
 export const runtime = "nodejs";
 
@@ -263,9 +264,21 @@ export async function POST(req: NextRequest) {
   // yang akan langsung digantikan PI, (b) auto-delete Auftrag existing.
   const piprojektNos = new Set(
     body.items
-      .filter((it) => s(it.data?.docType, "auftrag") === "project_info")
+      .filter((it) =>
+        s(it.data?.docType, "auftrag") === "project_info" &&
+        !isProjectVideoIdentity("project_info", s(it.data?.format), b(it.data?.video))
+      )
       .map((it) => s(it.data?.projektNo))
       .filter((p) => p && p.trim() !== "")
+  );
+  const piVideoIdentities = new Set(
+    body.items
+      .filter((it) =>
+        s(it.data?.docType, "auftrag") === "project_info" &&
+        isProjectVideoIdentity(s(it.data?.docType, "auftrag"), s(it.data?.format), b(it.data?.video))
+      )
+      .map((it) => `${s(it.data?.auftragNr)}|${normalizeProjectName(s(it.data?.projektname))}`)
+      .filter((key) => !key.endsWith("|"))
   );
 
   // ── Normalisasi & validasi ─────────────────────────────────────────────────
@@ -277,6 +290,8 @@ export async function POST(req: NextRequest) {
     const docType = s(d.docType, "auftrag");
     const auftragNr = s(d.auftragNr);
     const projektNo = s(d.projektNo);
+    const projectNameKey = normalizeProjectName(s(d.projektname));
+    const isProjectVideo = isProjectVideoIdentity(docType, s(d.format), b(d.video));
 
     if (!hasNr(auftragNr)) {
       skipped.push({
@@ -287,7 +302,13 @@ export async function POST(req: NextRequest) {
       continue;
     }
     // Auftrag yang langsung digantikan PI sebatch → tidak perlu disimpan.
-    if (docType === "auftrag" && projektNo && piprojektNos.has(projektNo)) {
+    if (
+      docType === "auftrag" &&
+      (
+        (projektNo && piprojektNos.has(projektNo)) ||
+        (projectNameKey && piVideoIdentities.has(`${auftragNr}|${projectNameKey}`))
+      )
+    ) {
       skipped.push({
         filename: it.filename ?? "",
         auftragNr,
@@ -295,11 +316,13 @@ export async function POST(req: NextRequest) {
       });
       continue;
     }
-    const key = `${auftragNr}|${docType}`;
+    const key = isProjectVideo
+      ? `${auftragNr}|${docType}|${projectNameKey}`
+      : `${auftragNr}|${docType}`;
     if (keptMap.has(key)) {
       const prev = keptMap.get(key)!;
       warnings.push(
-        `Auftrag ${auftragNr} (${docType === "project_info" ? "Project Info" : "Auftrag"}) muncul di beberapa file dalam satu upload: "${prev.it.filename ?? "?"}" dan "${it.filename ?? "?"}" — hanya file terakhir yang disimpan.`
+        `Auftrag ${auftragNr}${projectNameKey ? ` - ${s(d.projektname)}` : ""} (${docType === "project_info" ? "Project Info" : "Auftrag"}) muncul di beberapa file dalam satu upload: "${prev.it.filename ?? "?"}" dan "${it.filename ?? "?"}" — hanya file terakhir yang disimpan.`
       );
     }
     keptMap.set(key, { it, d, docType, auftragNr, projektNo });
@@ -309,7 +332,11 @@ export async function POST(req: NextRequest) {
 
   const keptPiProjektNos = new Set(
     kept
-      .filter((k) => k.docType === "project_info" && k.projektNo)
+      .filter((k) =>
+        k.docType === "project_info" &&
+        k.projektNo &&
+        !isProjectVideoIdentity(k.docType, s(k.d.format), b(k.d.video))
+      )
       .map((k) => k.projektNo)
   );
 
@@ -317,17 +344,32 @@ export async function POST(req: NextRequest) {
   const existing = kept.length
     ? await prisma.auftrag.findMany({
         where: { auftragNr: { in: kept.map((k) => k.auftragNr) } },
-        select: { id: true, auftragNr: true, docType: true, status: true, projektname: true },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, auftragNr: true, docType: true, status: true, projektname: true, format: true, video: true },
       })
     : [];
-  const existingByNr = new Map(existing.map((e) => [e.auftragNr, e]));
+  const existingByNr = new Map<string, typeof existing>();
+  for (const e of existing) {
+    const list = existingByNr.get(e.auftragNr) ?? [];
+    list.push(e);
+    existingByNr.set(e.auftragNr, list);
+  }
+
+  function findExistingHit(k: Kept): (typeof existing)[number] | undefined {
+    const candidates = existingByNr.get(k.auftragNr) ?? [];
+    if (isProjectVideoIdentity(k.docType, s(k.d.format), b(k.d.video))) {
+      const projectName = s(k.d.projektname);
+      return candidates.find((e) => isSameProjectName(e.projektname, projectName));
+    }
+    return candidates.find((e) => e.docType === k.docType) ?? candidates[0];
+  }
 
   // ── Inheritance lookup: PI baru mewarisi rowColor + coordinator dari
   //    sibling (Auftrag) dengan projektNo sama. Capture SEBELUM auto-delete.
   //    Port dari logic POST single-item /api/auftraege.
   const piprojektNosForCreate = new Set(
     kept
-      .filter((k) => k.docType === "project_info" && !existingByNr.has(k.auftragNr) && k.projektNo)
+      .filter((k) => k.docType === "project_info" && !findExistingHit(k) && k.projektNo)
       .map((k) => k.projektNo)
   );
   const inheritMap = new Map<string, { rowColor: string | null; coordinator: string }>();
@@ -351,14 +393,14 @@ export async function POST(req: NextRequest) {
 
   // ── Susun rencana (no side effects, agar bisa di-rebuild saat retry) ─────
   type Plan =
-    | { kind: "update"; id: string; auftragNr: string; data: Record<string, unknown> }
-    | { kind: "create"; auftragNr: string; data: Record<string, unknown> };
+    | { kind: "update"; id: string; auftragNr: string; filename: string; data: Record<string, unknown> }
+    | { kind: "create"; auftragNr: string; filename: string; data: Record<string, unknown> };
 
   const plan: Plan[] = [];
 
   for (const k of kept) {
     const pf = parserFields(k.d, k.it.filename ?? "");
-    const hit = existingByNr.get(k.auftragNr);
+    const hit = findExistingHit(k);
 
     if (hit) {
       // Proteksi backend:
@@ -386,6 +428,7 @@ export async function POST(req: NextRequest) {
         kind: "update",
         id: hit.id,
         auftragNr: k.auftragNr,
+        filename: k.it.filename ?? "",
         data: updateData,
       });
 
@@ -408,6 +451,7 @@ export async function POST(req: NextRequest) {
     plan.push({
       kind: "create",
       auftragNr: k.auftragNr,
+      filename: k.it.filename ?? "",
       data: {
         ...pf,
         ...uf,
@@ -442,9 +486,9 @@ export async function POST(req: NextRequest) {
   };
 
   let deleted = 0;
-  // savedRows: untuk SEMUA baris yang berhasil ditulis (create + update) —
-  // dipakai client untuk store-auftrag-pdf per file. Mapping by auftragNr.
-  const savedRows: { id: string; auftragNr: string; kind: "create" | "update" }[] = [];
+  // savedRows: untuk SEMUA baris yang berhasil ditulis (create + update).
+  // Filename dipakai client supaya lampiran benar saat ada No yang sama.
+  const savedRows: { id: string; auftragNr: string; filename: string; kind: "create" | "update" }[] = [];
   try {
     const results = await runTxnWithRetry(buildOps);
     if (keptPiProjektNos.size > 0) {
@@ -457,7 +501,7 @@ export async function POST(req: NextRequest) {
       const auftragNr = row?.auftragNr ?? p.auftragNr;
 
       if (id && auftragNr) {
-        savedRows.push({ id, auftragNr, kind: p.kind });
+        savedRows.push({ id, auftragNr, filename: p.filename, kind: p.kind });
       }
     });
   } catch (e) {
@@ -489,6 +533,6 @@ export async function POST(req: NextRequest) {
     deleted,
     skipped,
     warnings,
-    savedRows, // [{ id, auftragNr, kind }] — dipakai client untuk store-auftrag-pdf
+    savedRows, // [{ id, auftragNr, filename, kind }] — dipakai client untuk store-auftrag-pdf
   });
 }
