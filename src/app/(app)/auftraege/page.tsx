@@ -20,6 +20,7 @@ import {
 } from "@/lib/auftragSort";
 import { columnsForStatus, STICKY_KEYS, type Col } from "@/lib/auftragColumns";
 import { copyRowsForExcel, type CopyRow } from "@/lib/clipboardCopy";
+import { isVideoFormat } from "@/lib/auftragFormat";
 import DataTable, { type DTColumn, type Density } from "@/components/DataTable";
 import ExtractModal from "@/components/auftraege/ExtractModal";
 import TruncTip from "@/components/auftraege/TruncTip";
@@ -718,6 +719,16 @@ export default function AuftraegePage() {
   // selectedIds) dan context menu (memakai clicked row atau selection).
   const moveAuftraegeToStatus = useCallback(async (ids: string[], newStatus: string) => {
     if (ids.length === 0) return;
+    if (newStatus === "PROJECT_INFO") {
+      const blocked = ids.some((id) => {
+        const a = auftraege.find((x) => x.id === id);
+        return !a || (a.status === "AUFTRAG" && !isVideoFormat(a.format));
+      });
+      if (blocked) {
+        setError("Hanya Auftrag dengan Format Video yang bisa dipindahkan ke Project Info.");
+        return;
+      }
+    }
     // Capture status lama per id untuk undo (sebelum mutasi).
     const oldStatuses = new Map<string, string>();
     for (const id of ids) {
@@ -791,13 +802,15 @@ export default function AuftraegePage() {
     e.preventDefault();
     const isInSelection = selectedIds.has(a.id);
     const targetIds = isInSelection ? Array.from(selectedIds) : [a.id];
+    const targetFormats = targetIds.map((id) => auftraege.find((x) => x.id === id)?.format ?? "");
     setContextMenu({
       x: e.clientX, y: e.clientY,
       clickedId: a.id,
       targetIds,
+      targetFormats,
       clickedInfo: { auftragNr: a.auftragNr, name: a.projektname, status: a.status },
     });
-  }, [selectedIds]);
+  }, [auftraege, selectedIds]);
 
   // Copy ke clipboard format Excel template (TSV + HTML berwarna, NO
   // 61'3265.0000, tgl dd.mm.yy, koord slash, layout per-sheet). Port penuh dari

@@ -717,7 +717,6 @@ def extract(filepath, doc_type="auftrag"):
 
     return result
 
-
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(json.dumps({"error": "Usage: python extract-auftrag.py <pdf_path>"}))
