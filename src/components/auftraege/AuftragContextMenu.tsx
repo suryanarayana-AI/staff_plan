@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { isVideoFormat } from "@/lib/auftragFormat";
 
 // ContextMenu port 100% dari webapp/web/src/components/ProjectTable.tsx (komponen
 // ContextMenu di-extract jadi standalone). Adapted ke Auftrag dengan field names
@@ -20,6 +21,7 @@ export type ContextMenuState = {
   y: number;
   clickedId: string;
   targetIds: string[];
+  targetFormats: string[];
   clickedInfo?: {
     auftragNr: string;
     name: string;
@@ -106,18 +108,28 @@ export default function AuftragContextMenu({
   const [pos, setPos] = useState({ x: menu.x, y: menu.y });
   useEffect(() => {
     if (!ref.current) return;
-    const rect = ref.current.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    setPos({
-      x: menu.x + rect.width  > vw ? menu.x - rect.width  : menu.x,
-      y: menu.y + rect.height > vh ? menu.y - rect.height : menu.y,
+    const frame = window.requestAnimationFrame(() => {
+      if (!ref.current) return;
+      const rect = ref.current.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setPos({
+        x: menu.x + rect.width  > vw ? menu.x - rect.width  : menu.x,
+        y: menu.y + rect.height > vh ? menu.y - rect.height : menu.y,
+      });
     });
+    return () => window.cancelAnimationFrame(frame);
   }, [menu.x, menu.y]);
 
-  // Filter destinations: hilangkan current status + AUFTRAG (locked)
-  const destinations = WORKFLOW_STATUSES.filter((s) => canTransition(currentStatus, s));
-  const nextDefault = NEXT_STATUS[currentStatus];
+  // Auftrag khusus Video boleh dipindahkan manual ke Project Info. Format lain
+  // tetap locked, jadi section "Pindahkan ke" tidak muncul.
+  const allTargetsVideo =
+    menu.targetFormats.length === menu.targetIds.length &&
+    menu.targetFormats.every(isVideoFormat);
+  const destinations = currentStatus === "AUFTRAG"
+    ? allTargetsVideo ? ["PROJECT_INFO"] : []
+    : WORKFLOW_STATUSES.filter((s) => canTransition(currentStatus, s));
+  const nextDefault = currentStatus === "AUFTRAG" ? "PROJECT_INFO" : NEXT_STATUS[currentStatus];
 
   return (
     <div
