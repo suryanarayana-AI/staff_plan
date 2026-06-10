@@ -147,9 +147,145 @@ function projectInfoDeadlineTitle(a: Auftrag): string {
   if (diff === 1) return "Deadline Project Info besok";
   return `Project info belum tersedia ${projectInfoDelayDays(a)} hari`;
 }
+
 // Gabungan semua kondisi "telat" — dipakai filter "Hanya Late".
 function isLateAny(a: Auftrag): boolean {
   return isOvertime(a) || isOverdate(a) || isMissedDeadline(a) || isDeadlineTomorrow(a) || isPiLate(a);
+}
+
+type ProjectColorMetrics = {
+  hue: number;
+  saturation: number;
+  luminance: number;
+};
+
+const NAMED_PROJECT_COLORS: Record<string, string> = {
+  red: "#EF4444",
+  orange: "#F97316",
+  amber: "#F59E0B",
+  yellow: "#EAB308",
+};
+
+function hueDistance(a: number, b: number): number {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+function projectColorMetrics(color: string | null | undefined): ProjectColorMetrics | null {
+  const c = color?.trim().toLowerCase();
+  if (!c) return null;
+
+  const normalized = NAMED_PROJECT_COLORS[c] ?? c;
+  const hex = normalized.match(/^#([0-9a-f]{6})$/i);
+  if (!hex) return null;
+
+  const raw = hex[1];
+  const r8 = parseInt(raw.slice(0, 2), 16);
+  const g8 = parseInt(raw.slice(2, 4), 16);
+  const b8 = parseInt(raw.slice(4, 6), 16);
+  const r = r8 / 255;
+  const g = g8 / 255;
+  const b = b8 / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+
+  let hue = 0;
+  if (max !== min) {
+    if (max === r) hue = ((g - b) / (max - min)) % 6;
+    else if (max === g) hue = (b - r) / (max - min) + 2;
+    else hue = (r - g) / (max - min) + 4;
+    hue = Math.round(hue * 60);
+    if (hue < 0) hue += 360;
+  }
+
+  const toLinear = (v: number) => {
+    const srgb = v / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+
+  const saturation = max === 0 ? 0 : (max - min) / max;
+  const luminance = 0.2126 * toLinear(r8) + 0.7152 * toLinear(g8) + 0.0722 * toLinear(b8);
+  return { hue, saturation, luminance };
+}
+
+function isWarningLikeProjectColor(color: string | null | undefined): boolean {
+  const metrics = projectColorMetrics(color);
+  if (!metrics) return false;
+  return metrics.saturation > 0.25 && (metrics.hue <= 65 || metrics.hue >= 345);
+}
+
+function toBaliWarningTone(
+  rowColor: string | null | undefined,
+  kind: "late" | "soon"
+) {
+  const metrics = projectColorMetrics(rowColor);
+  const warningHue = kind === "late" ? 0 : 28;
+  const isNearWarningHue = metrics
+    ? metrics.saturation > 0.25 && hueDistance(metrics.hue, warningHue) <= 48
+    : false;
+  const isDarkOrDeep = metrics
+    ? metrics.luminance < 0.22 || (metrics.saturation > 0.45 && metrics.luminance < 0.32)
+    : false;
+  const isLightOrPastel = metrics
+    ? metrics.luminance > 0.52 || metrics.saturation < 0.28
+    : false;
+  const level: "dark" | "light" | "neutral" = isDarkOrDeep
+    ? "dark"
+    : isLightOrPastel || isNearWarningHue
+      ? "light"
+      : "neutral";
+
+  if (kind === "late") {
+    if (level === "dark") {
+      return {
+        text: "text-red-700 dark:text-red-300",
+        focus: "focus:ring-red-500/50",
+        icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)] dark:drop-shadow-[0_0_5px_rgba(248,113,113,0.65)]",
+        lift: "[text-shadow:0_1px_1px_rgba(255,255,255,0.28),0_1px_1px_rgba(0,0,0,0.24)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.9),0_0_6px_rgba(248,113,113,0.45)]",
+      };
+    }
+
+    if (level === "light") {
+      return {
+        text: "text-red-800 dark:text-red-400",
+        focus: "focus:ring-red-600/55",
+        icon: "drop-shadow-none dark:drop-shadow-[0_0_3px_rgba(248,113,113,0.35)]",
+        lift: "[text-shadow:none] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
+      };
+    }
+
+    return {
+      text: "text-red-600 dark:text-red-400",
+      focus: "focus:ring-red-500/40",
+      icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)] dark:drop-shadow-[0_0_3px_rgba(248,113,113,0.35)]",
+      lift: "[text-shadow:0_1px_1px_rgba(255,255,255,0.22)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
+    };
+  }
+
+  if (level === "dark") {
+    return {
+      text: "text-orange-900 dark:text-orange-400",
+      focus: "focus:ring-orange-500/50",
+      icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)] dark:drop-shadow-[0_0_5px_rgba(251,146,60,0.65)]",
+      lift: "[text-shadow:0_1px_1px_rgba(255,255,255,0.28),0_1px_1px_rgba(0,0,0,0.24)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.9),0_0_6px_rgba(251,146,60,0.45)]",
+    };
+  }
+
+  if (level === "light") {
+    return {
+      text: "text-orange-800 dark:text-orange-500",
+      focus: "focus:ring-orange-600/55",
+      icon: "drop-shadow-none dark:drop-shadow-[0_0_3px_rgba(251,146,60,0.35)]",
+      lift: "[text-shadow:none] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
+    };
+  }
+
+  return {
+    text: "text-orange-600 dark:text-orange-400",
+    focus: "focus:ring-orange-500/40",
+    icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)] dark:drop-shadow-[0_0_3px_rgba(251,146,60,0.35)]",
+    lift: "[text-shadow:0_1px_1px_rgba(255,255,255,0.22)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
+  };
 }
 
 function createManualAuftragDraft(status: "AUFTRAG" | "PROJECT_INFO" = "AUFTRAG"): Auftrag {
@@ -457,27 +593,54 @@ export default function AuftraegePage() {
         sortable: isSortable(activeTab, key),
         sortValue: (a: Auftrag) => sortValueOf(col, a),
       };
+      
       if (key === "auftragNr") {
-        return { ...common, cell: (a) => {
-          const overtime = isOvertime(a), missed = isMissedDeadline(a), tomorrow = isDeadlineTomorrow(a), piLate = isPiLate(a);
-          return (
-            <div className="flex items-center gap-2">
-              {overtime ? <span className="h-2 w-2 shrink-0 rounded-full bg-red-500 animate-pulse" title="Overtime" />
-                : missed ? <span className="h-2 w-2 shrink-0 rounded-full bg-red-400 animate-pulse" title="Deadline lewat" />
-                : tomorrow ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400 animate-pulse" title="Deadline besok" />
-                : piLate ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-300" title={`PI terlambat ${piLateDays(a)}h`} />
-                : <span className="h-2 w-2 shrink-0" />}
-              <span className={`font-mono text-xs font-semibold ${savingId === a.id ? "opacity-50" : ""}`} style={{ color: "var(--text-primary)" }}>{a.auftragNr}</span>
-              {a.auftragPdfPath && (
-                <a href={a.auftragPdfPath} target="_blank" rel="noreferrer" title="Auftrag PDF" onClick={(e) => e.stopPropagation()} className="hover:text-[#f5a524]" style={{ color: "var(--text-disabled)" }}><PdfIcon /></a>
-              )}
-              {a.projectInfoPdfPath && (
-                <a href={a.projectInfoPdfPath} target="_blank" rel="noreferrer" title="Project Info PDF" onClick={(e) => e.stopPropagation()} className="text-violet-300 hover:text-violet-600"><PdfIcon /></a>
-              )}
-            </div>
-          );
-        } };
-      }
+        return {
+          ...common,
+          cell: (a) => {
+            return (
+              <div className="flex items-center gap-2">
+                <span
+                  className={`font-mono text-xs font-semibold ${
+                    savingId === a.id ? "opacity-50" : ""
+                  }`}
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  {a.auftragNr}
+                </span>
+
+                {a.auftragPdfPath && (
+                  <a
+                    href={a.auftragPdfPath}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Auftrag PDF"
+                    onClick={(e) => e.stopPropagation()}
+                    className="hover:text-[#f5a524]"
+                    style={{ color: "var(--text-disabled)" }}
+                  >
+                    <PdfIcon />
+                  </a>
+                )}
+
+                {a.projectInfoPdfPath && (
+                  <a
+                    href={a.projectInfoPdfPath}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Project Info PDF"
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-violet-300 hover:text-violet-600"
+                  >
+                    <PdfIcon />
+                  </a>
+                )}
+              </div>
+            );
+          },
+        };
+      }  
+
       if (key === "projektname") {
         return { ...common, cell: (a) => (
           <TruncTip label={a.projektname} className="text-xs font-medium" style={{ color: "var(--text-primary)", maxWidth: (col.width ?? 100) - 24 }} />
@@ -502,33 +665,57 @@ export default function AuftraegePage() {
             }
 
             if (isMissedDeadline(a)) {
+              const tone = toBaliWarningTone(a.rowColor, "late");
               return (
                 <button
                   type="button"
-                  className="rounded px-1 py-0.5 font-mono text-xs font-semibold text-red-600 transition-colors hover:bg-red-500/10 focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                  className={`inline-flex w-full items-center justify-center gap-1.5 rounded px-1 py-0.5 font-mono text-xs font-bold ${tone.text} transition-colors hover:bg-red-500/10 focus:outline-none focus:ring-2 ${tone.focus}`}
                   title={projectInfoDeadlineTitle(a)}
                   onClick={(e) => {
                     e.stopPropagation();
                     setLateInfoTarget(a);
                   }}
                 >
-                  {fmtDate(a.datenToAsia)}
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`h-3 w-3 shrink-0 ${tone.icon} motion-safe:animate-pulse`}
+                    aria-hidden="true"
+                  >
+                    <path
+                      fill="currentColor"
+                      d="M12 2 1 21h22L12 2Zm0 6.5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1s-1-.45-1-1v-5c0-.55.45-1 1-1Zm0 10.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"
+                    />
+                  </svg>
+
+                  <span className={tone.lift}>{fmtDate(a.datenToAsia)}</span>
                 </button>
               );
             }
 
             if (isDeadlineTomorrow(a)) {
+              const tone = toBaliWarningTone(a.rowColor, "soon");
               return (
                 <button
                   type="button"
-                  className="rounded px-1 py-0.5 font-mono text-xs font-semibold text-amber-600 transition-colors hover:bg-amber-500/10 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                  className={`inline-flex w-full items-center justify-center gap-1.5 rounded px-1 py-0.5 font-mono text-xs font-bold ${tone.text} transition-colors hover:bg-orange-500/10 focus:outline-none focus:ring-2 ${tone.focus}`}
                   title={projectInfoDeadlineTitle(a)}
                   onClick={(e) => {
                     e.stopPropagation();
                     setLateInfoTarget(a);
                   }}
                 >
-                  {fmtDate(a.datenToAsia)}
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`h-3 w-3 shrink-0 ${tone.icon} motion-safe:animate-pulse`}
+                    aria-hidden="true"
+                  >
+                    <path
+                      fill="currentColor"
+                      d="M12 2 1 21h22L12 2Zm0 6.5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1s-1-.45-1-1v-5c0-.55.45-1 1-1Zm0 10.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"
+                    />
+                  </svg>
+
+                  <span className={tone.lift}>{fmtDate(a.datenToAsia)}</span>
                 </button>
               );
             }
@@ -620,11 +807,12 @@ export default function AuftraegePage() {
 
   // Background + className per baris (untuk DataTable rowBackground/rowClassName).
   const tintBg = (c: string, pct?: string) => `color-mix(in srgb, ${c} ${pct ?? "var(--row-tint-mix)"}, var(--bg-elevated))`;
+  const rowTintPct = (c: string, active = false) => isWarningLikeProjectColor(c) ? (active ? "16%" : "12%") : undefined;
   const rowBackground = useCallback((a: Auftrag, idx: number): string => {
     // Focused & selected: darkened version of row color (sama seperti hover tapi lebih kuat)
-    if (a.id === focusedId) return a.rowColor ? tintBg(a.rowColor) : "var(--bg-elevated)";
-    if (a.id === selectedId) return a.rowColor ? tintBg(a.rowColor) : "var(--bg-elevated)";
-    if (a.rowColor) return tintBg(a.rowColor);
+    if (a.id === focusedId) return a.rowColor ? tintBg(a.rowColor, rowTintPct(a.rowColor, true)) : "var(--bg-elevated)";
+    if (a.id === selectedId) return a.rowColor ? tintBg(a.rowColor, rowTintPct(a.rowColor, true)) : "var(--bg-elevated)";
+    if (a.rowColor) return tintBg(a.rowColor, rowTintPct(a.rowColor));
     return "var(--bg-elevated)";
   }, [focusedId, selectedId]);
   const rowClassNameFn = useCallback((a: Auftrag): string => {
