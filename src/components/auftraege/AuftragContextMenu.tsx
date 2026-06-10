@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { isVideoFormat } from "@/lib/auftragFormat";
 
 // ContextMenu port 100% dari webapp/web/src/components/ProjectTable.tsx (komponen
 // ContextMenu di-extract jadi standalone). Adapted ke Auftrag dengan field names
@@ -21,7 +20,6 @@ export type ContextMenuState = {
   y: number;
   clickedId: string;
   targetIds: string[];
-  targetFormats: string[];
   clickedInfo?: {
     auftragNr: string;
     name: string;
@@ -47,27 +45,27 @@ const STATUS_COLOR: Record<string, string> = {
   SELESAI:          "#34d399",
 };
 
-// Workflow default — next status sequential. AUFTRAG locked (tidak ada
-// user-driven transition). Lihat webapp/web/src/lib/status.ts NEXT_STATUS.
+// Workflow default — next status sequential. Dari AUFTRAG default-nya masuk
+// Project Info, tapi menu tetap menyediakan semua destinasi lanjutan.
 const NEXT_STATUS: Record<string, string | undefined> = {
-  AUFTRAG:      "READY",
+  AUFTRAG:      "PROJECT_INFO",
   PROJECT_INFO: "READY",
   READY:        "ON_PROCESS",
   ON_PROCESS:   "NILAI_STAFF",
   NILAI_STAFF:  "SELESAI",
 };
 
-// Workflow status — daftar status yang valid sebagai destinasi (exclude
-// AUFTRAG yang locked — Auftrag tidak boleh pindah-tangan user; saat PI
-// matching tiba, baris Auftrag DIHAPUS otomatis di backend).
+// Workflow status — daftar status yang valid sebagai destinasi.
+// AUFTRAG tidak menjadi destinasi karena workflow hanya maju ke proses berikutnya.
 const WORKFLOW_STATUSES = ["PROJECT_INFO", "READY", "ON_PROCESS", "NILAI_STAFF", "SELESAI"];
 
-// canTransition rule:
-// - from === to: false (no self-transition)
-// - AUFTRAG locked sepenuhnya (tidak ada user-driven transition masuk/keluar)
+// Rule pindah status:
+// - Tidak boleh pindah ke status yang sama.
+// - Tidak boleh pindah balik ke AUFTRAG.
+// - Dari AUFTRAG boleh pindah ke PROJECT_INFO, READY, ON_PROCESS, NILAI_STAFF, SELESAI.
 function canTransition(from: string, to: string): boolean {
   if (from === to) return false;
-  if (from === "AUFTRAG" || to === "AUFTRAG") return false;
+  if (to === "AUFTRAG") return false;
   return true;
 }
 
@@ -121,14 +119,7 @@ export default function AuftragContextMenu({
     return () => window.cancelAnimationFrame(frame);
   }, [menu.x, menu.y]);
 
-  // Auftrag khusus Video boleh dipindahkan manual ke Project Info. Format lain
-  // tetap locked, jadi section "Pindahkan ke" tidak muncul.
-  const allTargetsVideo =
-    menu.targetFormats.length === menu.targetIds.length &&
-    menu.targetFormats.every(isVideoFormat);
-  const destinations = currentStatus === "AUFTRAG"
-    ? allTargetsVideo ? ["PROJECT_INFO"] : []
-    : WORKFLOW_STATUSES.filter((s) => canTransition(currentStatus, s));
+  const destinations = WORKFLOW_STATUSES.filter((s) => canTransition(currentStatus, s));
   const nextDefault = currentStatus === "AUFTRAG" ? "PROJECT_INFO" : NEXT_STATUS[currentStatus];
 
   return (

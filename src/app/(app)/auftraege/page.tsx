@@ -20,7 +20,6 @@ import {
 } from "@/lib/auftragSort";
 import { columnsForStatus, STICKY_KEYS, type Col } from "@/lib/auftragColumns";
 import { copyRowsForExcel, type CopyRow } from "@/lib/clipboardCopy";
-import { isVideoFormat } from "@/lib/auftragFormat";
 import DataTable, { type DTColumn, type Density } from "@/components/DataTable";
 import ExtractModal from "@/components/auftraege/ExtractModal";
 import TruncTip from "@/components/auftraege/TruncTip";
@@ -719,54 +718,80 @@ export default function AuftraegePage() {
   // selectedIds) dan context menu (memakai clicked row atau selection).
   const moveAuftraegeToStatus = useCallback(async (ids: string[], newStatus: string) => {
     if (ids.length === 0) return;
-    if (newStatus === "PROJECT_INFO") {
-      const blocked = ids.some((id) => {
-        const a = auftraege.find((x) => x.id === id);
-        return !a || (a.status === "AUFTRAG" && !isVideoFormat(a.format));
-      });
-      if (blocked) {
-        setError("Hanya Auftrag dengan Format Video yang bisa dipindahkan ke Project Info.");
-        return;
-      }
-    }
-    // Capture status lama per id untuk undo (sebelum mutasi).
+
+    // Capture status lama per id untuk undo sebelum mutasi.
     const oldStatuses = new Map<string, string>();
     for (const id of ids) {
       const a = auftraege.find((x) => x.id === id);
       if (a) oldStatuses.set(id, a.status);
     }
-    setBulkMoving(true); setError("");
+
+    setBulkMoving(true);
+    setError("");
+
     try {
-      // Sequential PUT — Prisma SQLite tidak suka concurrent write banyak.
+      // Sequential PUT — Prisma SQLite lebih aman untuk write berurutan.
       const results: Auftrag[] = [];
+
       for (const id of ids) {
         const r = await fetch(`/api/auftraege/${id}`, {
-          method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: newStatus }),
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: newStatus,
+            docType: newStatus === "AUFTRAG" ? "auftrag" : "project_info",
+          }),
         });
-        if (r.ok) results.push(await r.json());
+
+        if (!r.ok) {
+          const err = await r.json().catch(() => ({}));
+          throw new Error(err.error || `Gagal memindahkan ke ${STATUS_LABEL[newStatus] || newStatus}.`);
+        }
+
+        results.push(await r.json());
       }
-      setAuftraege((list) => list.map((a) => {
-        const updated = results.find((r) => r.id === a.id);
-        return updated ?? a;
-      }));
+
+      setAuftraege((list) =>
+        list.map((a) => {
+          const updated = results.find((r) => r.id === a.id);
+          return updated ?? a;
+        })
+      );
+
       setSelectedIds(new Set());
-      setInfoMessage(`${results.length} order dipindahkan ke ${STATUS_LABEL[newStatus] || newStatus}.`);
-      // Record undo: kembalikan tiap id ke status lamanya; redo: pindah lagi.
+      setContextMenu(null);
+
+      setInfoMessage(
+        `${results.length} order dipindahkan ke ${STATUS_LABEL[newStatus] || newStatus}.`
+      );
+
       pushAction({
         label: `Pindah ${ids.length} order ke ${STATUS_LABEL[newStatus] || newStatus}`,
         undo: async () => {
           for (const id of ids) {
             const old = oldStatuses.get(id);
-            if (old) await applyPatch(id, { status: old });
+            if (old) {
+              await applyPatch(id, {
+                status: old,
+                docType: old === "AUFTRAG" ? "auftrag" : "project_info",
+              });
+            }
           }
         },
         redo: async () => {
-          for (const id of ids) await applyPatch(id, { status: newStatus });
+          for (const id of ids) {
+            await applyPatch(id, {
+              status: newStatus,
+              docType: newStatus === "AUFTRAG" ? "auftrag" : "project_info",
+            });
+          }
         },
       });
-    } catch (err) { setError((err as Error).message); }
-    finally { setBulkMoving(false); }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBulkMoving(false);
+    }
   }, [auftraege, applyPatch]);
 
   const handleBulkMove = useCallback((newStatus: string) => {
@@ -802,15 +827,13 @@ export default function AuftraegePage() {
     e.preventDefault();
     const isInSelection = selectedIds.has(a.id);
     const targetIds = isInSelection ? Array.from(selectedIds) : [a.id];
-    const targetFormats = targetIds.map((id) => auftraege.find((x) => x.id === id)?.format ?? "");
     setContextMenu({
       x: e.clientX, y: e.clientY,
       clickedId: a.id,
       targetIds,
-      targetFormats,
       clickedInfo: { auftragNr: a.auftragNr, name: a.projektname, status: a.status },
     });
-  }, [auftraege, selectedIds]);
+  }, [selectedIds]);
 
   // Copy ke clipboard format Excel template (TSV + HTML berwarna, NO
   // 61'3265.0000, tgl dd.mm.yy, koord slash, layout per-sheet). Port penuh dari
