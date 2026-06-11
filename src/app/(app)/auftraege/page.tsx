@@ -52,6 +52,8 @@ const TABS = [
 ] as const;
 
 type TabKey = typeof TABS[number]["key"];
+type MoveProjectKind = "regular" | "video" | "manual";
+type PendingMove = { ids: string[]; targetStatus: string };
 
 // Webapp-style ring badges (lihat webapp/web/src/app/page.tsx STATUS_COLOR).
 // Border-only + text-color + transparent bg → terlihat ringan, sesuai design
@@ -151,6 +153,56 @@ function projectInfoDeadlineTitle(a: Auftrag): string {
 // Gabungan semua kondisi "telat" — dipakai filter "Hanya Late".
 function isLateAny(a: Auftrag): boolean {
   return isOvertime(a) || isOverdate(a) || isMissedDeadline(a) || isDeadlineTomorrow(a) || isPiLate(a);
+}
+
+function startsWithI(value: string | null | undefined): boolean {
+  return /^i/i.test((value ?? "").trim());
+}
+
+function classifyMoveProject(a: Auftrag): MoveProjectKind {
+  if (a.video || startsWithI(a.auftragNr) || startsWithI(a.projektNo) || startsWithI(a.format)) {
+    return "video";
+  }
+
+  if (!a.sourceFilename && !a.auftragPdfPath && !a.projectInfoPdfPath) {
+    return "manual";
+  }
+
+  return "regular";
+}
+
+function displayProjectRef(a: Auftrag): string {
+  return a.auftragNr || a.projektNo || a.projektname || "tanpa nomor";
+}
+
+function buildMoveConfirmMessage(items: Auftrag[], targetStatus: string): string {
+  const targetLabel = STATUS_LABEL[targetStatus] || targetStatus;
+
+  if (items.length === 1) {
+    const item = items[0];
+    const ref = displayProjectRef(item);
+    const kind = classifyMoveProject(item);
+
+    if (kind === "video") {
+      return `Project Video "${ref}" akan dipindahkan ke ${targetLabel}.\n\nProject ini terdeteksi dari format video / nomor awalan I. Pastikan tujuan status sudah benar sebelum data dipindahkan.`;
+    }
+
+    if (kind === "manual") {
+      return `Project Manual "${ref}" akan dipindahkan ke ${targetLabel}.\n\nProject ini tidak memiliki source filename atau path PDF. Pastikan input manual ini memang perlu dipindahkan.`;
+    }
+
+    return `Project Auftrag biasa "${ref}" akan dipindahkan ke ${targetLabel}.\n\nProject ini terdeteksi berasal dari proses Extract PDF. Pastikan tujuan status sudah benar sebelum data dipindahkan.`;
+  }
+
+  const counts = items.reduce(
+    (acc, item) => {
+      acc[classifyMoveProject(item)] += 1;
+      return acc;
+    },
+    { regular: 0, video: 0, manual: 0 } as Record<MoveProjectKind, number>,
+  );
+
+  return `Anda akan memindahkan ${items.length} project ke ${targetLabel}.\n\nRingkasan kategori:\n- ${counts.regular} Project Auftrag biasa\n- ${counts.video} Project Video\n- ${counts.manual} Project Manual\n\nLanjutkan hanya jika semua pilihan dan status tujuan sudah benar.`;
 }
 
 type ProjectColorMetrics = {
@@ -366,6 +418,7 @@ export default function AuftraegePage() {
   useEffect(() => { if (!error) return; const t = setTimeout(() => setError(""), 4000); return () => clearTimeout(t); }, [error]);
   useEffect(() => { if (!infoMessage) return; const t = setTimeout(() => setInfoMessage(""), 4000); return () => clearTimeout(t); }, [infoMessage]);
   const [deleteTarget,       setDeleteTarget]       = useState<string | null>(null);
+  const [pendingMove,        setPendingMove]        = useState<PendingMove | null>(null);
   const [lateInfoTarget,     setLateInfoTarget]     = useState<Auftrag | null>(null);
   const [selectedId,         setSelectedId]         = useState<string | null>(null);
   const [activeTab,          setActiveTab]          = useState<TabKey>("AUFTRAG");
@@ -402,6 +455,14 @@ export default function AuftraegePage() {
   const selectedAuftrag = useMemo(
     () => (selectedId ? auftraege.find((a) => a.id === selectedId) ?? null : null),
     [selectedId, auftraege],
+  );
+  const pendingMoveItems = useMemo(
+    () => pendingMove
+      ? pendingMove.ids
+          .map((id) => auftraege.find((a) => a.id === id))
+          .filter((a): a is Auftrag => Boolean(a))
+      : [],
+    [pendingMove, auftraege],
   );
 
   // ── Data loading ─────────────────────────────────────────────────────────────
@@ -1012,9 +1073,22 @@ export default function AuftraegePage() {
     }
   }, [auftraege, applyPatch]);
 
+  const requestMoveAuftraegeToStatus = useCallback((ids: string[], newStatus: string) => {
+    if (ids.length === 0) return;
+    setPendingMove({ ids: [...ids], targetStatus: newStatus });
+    setContextMenu(null);
+  }, []);
+
+  const handleConfirmMove = useCallback(() => {
+    if (!pendingMove) return;
+    const { ids, targetStatus } = pendingMove;
+    setPendingMove(null);
+    void moveAuftraegeToStatus(ids, targetStatus);
+  }, [pendingMove, moveAuftraegeToStatus]);
+
   const handleBulkMove = useCallback((newStatus: string) => {
-    moveAuftraegeToStatus(Array.from(selectedIds), newStatus);
-  }, [selectedIds, moveAuftraegeToStatus]);
+    requestMoveAuftraegeToStatus(Array.from(selectedIds), newStatus);
+  }, [selectedIds, requestMoveAuftraegeToStatus]);
 
   const handleBulkDelete = useCallback(async () => {
     if (selectedIds.size === 0) return;
@@ -1582,11 +1656,23 @@ export default function AuftraegePage() {
       )}
 
       {/* ── Right-click Context Menu ── */}
+      {pendingMove && (
+        <ConfirmDialog
+          title="Pindahkan project?"
+          message={buildMoveConfirmMessage(pendingMoveItems, pendingMove.targetStatus)}
+          cancelLabel="Batal"
+          confirmLabel="Ya, Pindahkan"
+          confirmVariant="primary"
+          onConfirm={handleConfirmMove}
+          onCancel={() => setPendingMove(null)}
+        />
+      )}
+
       {contextMenu && (
         <AuftragContextMenu
           menu={contextMenu}
           currentStatus={activeTab}
-          onMove={(ids, target) => moveAuftraegeToStatus(ids, target)}
+          onMove={(ids, target) => requestMoveAuftraegeToStatus(ids, target)}
           onEdit={(id) => setSelectedId(id)}
           onCopyExcel={(ids) => handleCopyExcel(ids)}
           onDelete={(ids) => {
