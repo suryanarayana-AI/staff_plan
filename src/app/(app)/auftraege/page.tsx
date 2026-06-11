@@ -1415,8 +1415,8 @@ export default function AuftraegePage() {
   const lateInfoIsMissed = lateInfoOffset !== null && lateInfoOffset < 0;
   const lateInfoDays = lateInfoTarget ? projectInfoDelayDays(lateInfoTarget) : 0;
   const lateInfoDescription = lateInfoIsMissed
-    ? `Deadline kedatangan Project Info sudah lewat ${lateInfoDays} hari dari tanggal To Bali, silakan untuk di follow up kembali.`
-    : `Deadline kedatangan Project Info hari ini, silakan untuk di follow up kembali`;
+    ? `Project Info belum ada & sudah lewat ${lateInfoDays} hari dari tgl deadline To Bali, mohon segera di follow up.`
+    : `Project Info belum ada & deadline kedatangan hari ini, mohon di follow up agar tidak terlambat.`;
   const lateInfoStatus = lateInfoIsMissed
     ? `Sudah Lewat ${lateInfoDays} hari - belum tersedia`
     : "Sudah Hari H - belum tersedia";
