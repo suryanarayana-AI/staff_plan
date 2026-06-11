@@ -25,6 +25,7 @@ import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor, PROJECT_COLOR_PALETTE } from "@/lib/colors";
 import { AUFTRAG_COLUMNS, PROJECT_INFO_COLUMNS, type Col } from "@/lib/auftragColumns";
 import { isProjectVideoIdentity, isSameProjectName } from "@/lib/auftragFormat";
+import ConfirmDialog from "@/components/ConfirmDialog";
 
 type Extracted = Record<string, unknown>;
 
@@ -55,6 +56,12 @@ type DuplicateInfo = {
   rowColor: string | null;
 };
 
+type ProjectInfoUpdateTarget = {
+  auftragNr: string;
+  projektname: string;
+  extractedCount: number;
+};
+
 type FieldDef = { key: string; label: string; type: "text" | "number" | "date" | "combobox" | "boolean"; options?: readonly string[] };
 
 
@@ -79,6 +86,28 @@ function isProtectedExistingAuftrag(
     !!dup &&
     PROTECTED_AUFTRAG_STATUSES.has(dup.status)
   );
+}
+
+function buildProjectInfoUpdateMessage(targets: ProjectInfoUpdateTarget[]): string {
+  const totalProjects = targets.reduce((sum, target) => sum + target.extractedCount, 0);
+  const lines = targets
+    .map((target) => {
+      const countText = target.extractedCount > 1
+        ? ` (${target.extractedCount} file dengan nomor sama)`
+        : "";
+      return `- ${target.auftragNr} — ${target.projektname || "Nama Project"}${countText}`;
+    })
+    .join("\n");
+
+  if (totalProjects === 1) {
+    return `Data Project Info yang akan disimpan memiliki nomor yang sudah ada di Auftrag.\n\n${lines}\n\nJika dilanjutkan, data Auftrag tersebut akan diperbarui dan statusnya akan masuk ke proses Project Info.\n\nLanjutkan update data ini?`;
+  }
+
+  const uniqueText = targets.length === totalProjects
+    ? ""
+    : `\nNomor unik yang terkena update: ${targets.length}.`;
+
+  return `Ada ${totalProjects} Project Info yang nomornya sudah ada di Auftrag.${uniqueText}\n\n${lines}\n\nJika dilanjutkan, semua data tersebut akan diperbarui dan masuk ke proses Project Info.`;
 }
 
 
@@ -356,6 +385,7 @@ export default function ExtractModal({
     created: number; updated: number; deleted: number;
     warnings: string[]; skipped: SkippedItem[]; error?: string;
   } | null>(null);
+  const [projectInfoUpdateConfirm, setProjectInfoUpdateConfirm] = useState<ProjectInfoUpdateTarget[] | null>(null);
   // Color picker popover yang sedang terbuka (per-entry id).
   const [pickerOpenId, setPickerOpenId] = useState<string | null>(null);
   // Entry id yang sedang "Lookup" koordinator (untuk spinner pada tombol).
@@ -520,6 +550,7 @@ export default function ExtractModal({
 
   function handleClose() {
     if (saving) return;
+    setProjectInfoUpdateConfirm(null);
     setSavedReport(null);
     setEntries([]);
     setExpanded(new Set());
@@ -552,6 +583,57 @@ export default function ExtractModal({
     }
 
     return candidates.find((dup) => dup.docType === e.docType) ?? candidates[0];
+  }
+
+  function findProjectInfoUpdateTarget(e: Entry): ProjectInfoUpdateTarget | null {
+    if (e.state !== "done" || !e.data || e.docType !== "project_info") return null;
+
+    const nr = String(e.data.auftragNr ?? "").trim();
+    if (nr && nr !== "-") {
+      const candidates = existingByNr.get(nr) ?? [];
+      const existingProjectInfo = candidates.find((dup) => dup.docType === "project_info");
+      if (!existingProjectInfo) {
+        const auftrag = candidates.find((dup) => dup.docType === "auftrag" && dup.status === "AUFTRAG");
+        if (auftrag) {
+          return {
+            auftragNr: auftrag.auftragNr || nr,
+            projektname: auftrag.projektname || String(e.data.projektname ?? ""),
+            extractedCount: 1,
+          };
+        }
+      }
+    }
+
+    const projektNo = String(e.data.projektNo ?? "").trim();
+    const sibling = projektNo ? existingByprojektNo.get(projektNo) : undefined;
+    if (sibling?.docType === "auftrag" && sibling.status === "AUFTRAG") {
+      return {
+        auftragNr: sibling.auftragNr || nr || projektNo,
+        projektname: sibling.projektname || String(e.data.projektname ?? ""),
+        extractedCount: 1,
+      };
+    }
+
+    return null;
+  }
+
+  function projectInfoUpdateTargets(): ProjectInfoUpdateTarget[] {
+    const byNr = new Map<string, ProjectInfoUpdateTarget>();
+    for (const e of doneEntries) {
+      const target = findProjectInfoUpdateTarget(e);
+      if (!target) continue;
+      const existing = byNr.get(target.auftragNr);
+      if (existing) {
+        byNr.set(target.auftragNr, {
+          ...existing,
+          projektname: existing.projektname || target.projektname,
+          extractedCount: existing.extractedCount + 1,
+        });
+      } else {
+        byNr.set(target.auftragNr, target);
+      }
+    }
+    return [...byNr.values()];
   }
 
   const doneEntries = entries.filter(
@@ -603,8 +685,17 @@ export default function ExtractModal({
     return conf?.[key] === "low";
   }
 
-  async function saveAll() {
+  async function saveAll(confirmedProjectInfoUpdate = false) {
     if (!doneEntries.length) return;
+    if (!confirmedProjectInfoUpdate) {
+      const targets = projectInfoUpdateTargets();
+      if (targets.length > 0) {
+        setProjectInfoUpdateConfirm(targets);
+        return;
+      }
+    }
+
+    setProjectInfoUpdateConfirm(null);
     setSaving(true);
     setSavedReport(null);
 
@@ -1097,7 +1188,7 @@ export default function ExtractModal({
                 className="px-3 py-1.5 rounded-md text-sm hover:bg-[var(--nav-hover-bg)] disabled:opacity-50"
                 style={{ color: "var(--text-secondary)" }}>Tutup</button>
               <button
-                onClick={saveAll}
+                onClick={() => void saveAll()}
                 disabled={saving || doneEntries.length === 0 || parsingCount > 0}
                 className="px-4 py-1.5 rounded-md bg-[#f5a524] text-black text-sm font-medium disabled:opacity-40">
                 {saving ? "Menyimpan…" : `Simpan ${doneEntries.length || ""}`}
@@ -1106,6 +1197,21 @@ export default function ExtractModal({
           </div>
         </div>
       </div>
+      {projectInfoUpdateConfirm && (
+        <ConfirmDialog
+          title={
+            projectInfoUpdateConfirm.reduce((sum, target) => sum + target.extractedCount, 0) === 1
+              ? "Update Auftrag ke Project Info?"
+              : "Update beberapa Auftrag ke Project Info?"
+          }
+          message={buildProjectInfoUpdateMessage(projectInfoUpdateConfirm)}
+          cancelLabel="Batal"
+          confirmLabel="Ya, Update ke Project Info"
+          confirmVariant="primary"
+          onConfirm={() => void saveAll(true)}
+          onCancel={() => setProjectInfoUpdateConfirm(null)}
+        />
+      )}
     </>
   );
 }
