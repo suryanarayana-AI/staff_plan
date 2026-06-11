@@ -950,6 +950,50 @@ export default function AuftraegePage() {
     } finally { setSavingId(null); }
   }, [auftraege, applyPatch]);
 
+  const restoreDeletedAuftraege = useCallback(async (rows: Auftrag[]) => {
+    if (rows.length === 0) return;
+    const r = await fetch("/api/auftraege/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rows }),
+    });
+
+    if (!r.ok) {
+      const msg = await r.json().catch(() => ({}));
+      throw new Error(msg.detail || msg.error || `Gagal restore Auftrag (HTTP ${r.status}).`);
+    }
+
+    const payload = await r.json() as { restored?: Auftrag[] };
+    const restored = payload.restored ?? rows;
+    setAuftraege((list) => {
+      const restoredIds = new Set(restored.map((row) => row.id));
+      return [...restored, ...list.filter((row) => !restoredIds.has(row.id))];
+    });
+    setInfoMessage(`${restored.length} order dikembalikan.`);
+  }, []);
+
+  const deleteAuftraegeByIds = useCallback(async (ids: string[]) => {
+    const deleted: string[] = [];
+    const failed: string[] = [];
+
+    for (const id of ids) {
+      const r = await fetch(`/api/auftraege/${id}`, { method: "DELETE" });
+      if (r.ok) deleted.push(id); else failed.push(id);
+    }
+
+    if (deleted.length) {
+      setAuftraege((list) => list.filter((a) => !deleted.includes(a.id)));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deleted) next.delete(id);
+        return next;
+      });
+      if (deleted.includes(selectedId ?? "")) setSelectedId(null);
+    }
+
+    return { deleted, failed };
+  }, [selectedId]);
+
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
     try {
@@ -968,6 +1012,41 @@ export default function AuftraegePage() {
     } catch { setError("Gagal menghapus — koneksi/server error."); }
     setDeleteTarget(null);
   }, [deleteTarget, selectedId]);
+
+  const handleDeleteWithUndo = useCallback(async () => {
+    if (!deleteTarget) return;
+    const snapshot = auftraege.find((a) => a.id === deleteTarget);
+    if (!snapshot) {
+      setDeleteTarget(null);
+      return;
+    }
+
+    try {
+      const { deleted, failed } = await deleteAuftraegeByIds([deleteTarget]);
+      if (failed.length > 0 || deleted.length === 0) {
+        setError("Gagal menghapus order di server.");
+        setDeleteTarget(null);
+        return;
+      }
+
+      setInfoMessage("1 order dihapus.");
+      pushAction({
+        label: `Hapus ${snapshot.auftragNr || snapshot.projektname || "order"}`,
+        undo: async () => {
+          await restoreDeletedAuftraege([snapshot]);
+        },
+        redo: async () => {
+          const res = await deleteAuftraegeByIds([snapshot.id]);
+          if (res.failed.length > 0 || res.deleted.length === 0) throw new Error("Gagal redo hapus order.");
+          setInfoMessage("1 order dihapus.");
+        },
+      });
+    } catch {
+      setError("Gagal menghapus - koneksi/server error.");
+    }
+
+    setDeleteTarget(null);
+  }, [auftraege, deleteTarget, deleteAuftraegeByIds, restoreDeletedAuftraege]);
 
   // ── Bulk operations ──────────────────────────────────────────────────────
   const toggleSelect = useCallback((id: string) => {
@@ -1096,6 +1175,44 @@ export default function AuftraegePage() {
     } catch (err) { setError((err as Error).message); }
     finally { setBulkMoving(false); }
   }, [selectedIds]);
+
+  const handleBulkDeleteWithUndo = useCallback(async (targetIds?: string[]) => {
+    const ids = targetIds ?? Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (!confirm(`Hapus ${ids.length} order? Tindakan ini bisa di-undo.`)) return;
+
+    const snapshots = auftraege.filter((a) => ids.includes(a.id));
+    if (snapshots.length === 0) return;
+
+    setBulkMoving(true);
+    setError("");
+
+    try {
+      const { deleted, failed } = await deleteAuftraegeByIds(ids);
+      if (failed.length) {
+        setError(`${failed.length} dari ${ids.length} gagal dihapus di server (masih ada di DB).`);
+      }
+      if (deleted.length === 0) return;
+
+      const deletedSnapshots = snapshots.filter((row) => deleted.includes(row.id));
+      setInfoMessage(`${deleted.length} order dihapus.`);
+      pushAction({
+        label: `Hapus ${deleted.length} order`,
+        undo: async () => {
+          await restoreDeletedAuftraege(deletedSnapshots);
+        },
+        redo: async () => {
+          const res = await deleteAuftraegeByIds(deletedSnapshots.map((row) => row.id));
+          if (res.failed.length > 0 || res.deleted.length === 0) throw new Error("Gagal redo hapus order.");
+          setInfoMessage(`${res.deleted.length} order dihapus.`);
+        },
+      });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBulkMoving(false);
+    }
+  }, [auftraege, deleteAuftraegeByIds, restoreDeletedAuftraege, selectedIds]);
 
   // ── Right-click context menu handlers ────────────────────────────────────
   // Open menu — kalau row diklik-kanan ada di selectedIds, pakai seluruh
@@ -1630,7 +1747,7 @@ export default function AuftraegePage() {
           title="Delete Auftrag"
           message="Delete this order? This will NOT delete the linked project."
           confirmLabel="Delete" confirmVariant="danger"
-          onConfirm={handleDelete}
+          onConfirm={handleDeleteWithUndo}
           onCancel={() => setDeleteTarget(null)}
         />
       )}
@@ -1657,7 +1774,7 @@ export default function AuftraegePage() {
           onCopyExcel={(ids) => handleCopyExcel(ids)}
           onDelete={(ids) => {
             if (ids.length === 1) setDeleteTarget(ids[0]);
-            else { setSelectedIds(new Set(ids)); handleBulkDelete(); }
+            else { void handleBulkDeleteWithUndo(ids); }
           }}
           onClose={() => setContextMenu(null)}
         />
