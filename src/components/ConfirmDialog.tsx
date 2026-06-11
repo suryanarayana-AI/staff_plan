@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 type Props = {
   title: string;
-  message: string;
+  message: ReactNode;
   cancelLabel?: string;
   confirmLabel?: string;
   confirmVariant?: "danger" | "primary";

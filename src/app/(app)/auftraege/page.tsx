@@ -141,9 +141,9 @@ function projectInfoDelayDays(a: Auftrag): number {
 }
 function projectInfoDeadlineTitle(a: Auftrag): string {
   const diff = projectInfoDeadlineOffsetDays(a);
-  if (diff === 0) return `Deadline kedatangan Project Info hari ini tanggal ${fmtDate(a.datenToAsia)}, Project belum tersedia hari ini`;
-  if (diff !== null && diff > 0) return "Deadline Project Info belum masuk hari H";
-  return `Project info belum tersedia ${projectInfoDelayDays(a)} hari`;
+  if (diff === 0) return `Sudah hari H - Project Info belum tersedia ! `;
+  if (diff !== null && diff > 0) return "Deadline Project Info belum masuk hari H ";
+  return `Sudah lewat ${projectInfoDelayDays(a)} hari - Project Info belum tersedia ! `;
 }
 
 // Gabungan semua kondisi "telat" — dipakai filter "Hanya Late".
@@ -171,7 +171,10 @@ function displayProjectRef(a: Auftrag): string {
   return a.auftragNr || a.projektNo || a.projektname || "tanpa nomor";
 }
 
-function buildMoveConfirmMessage(items: Auftrag[], targetStatus: string): string {
+function buildMoveConfirmMessage(
+  items: Auftrag[],
+  targetStatus: string,
+): React.ReactNode {
   const targetLabel = STATUS_LABEL[targetStatus] || targetStatus;
 
   if (items.length === 1) {
@@ -180,14 +183,41 @@ function buildMoveConfirmMessage(items: Auftrag[], targetStatus: string): string
     const kind = classifyMoveProject(item);
 
     if (kind === "video") {
-      return `Project Video "${ref}" akan dipindahkan ke ${targetLabel}.\n\nProject ini terdeteksi dari format video / nomor awalan I. Pastikan tujuan status sudah benar sebelum data dipindahkan.`;
+      return (
+        <>
+          Project Auftrag Video dengan nomor = <strong>{`"${ref}"`}</strong> akan dipindahkan ke{" "}
+          <strong>{targetLabel}</strong>.
+          <br />
+          <br />
+          Project ini terdeteksi berasal dari project format video. Pastikan tujuan status sudah benar
+          sebelum data dipindahkan.
+        </>
+      );
     }
 
     if (kind === "manual") {
-      return `Project Manual "${ref}" akan dipindahkan ke ${targetLabel}.\n\nProject ini tidak memiliki source filename atau path PDF. Pastikan input manual ini memang perlu dipindahkan.`;
+      return (
+        <>
+          Project Auftrag Manual dengan nomor = <strong>{`"${ref}"`}</strong> akan dipindahkan ke{" "}
+          <strong>{targetLabel}</strong>.
+          <br />
+          <br />
+          Project ini terdeteksi berasal dari Input Manual, yang tidak memiliki source filename/path PDF.
+          Pastikan data ini memang perlu dipindahkan & status tujuan sudah benar.
+        </>
+      );
     }
 
-    return `Project Auftrag biasa "${ref}" akan dipindahkan ke ${targetLabel}.\n\nProject ini terdeteksi berasal dari proses Extract PDF. Pastikan tujuan status sudah benar sebelum data dipindahkan.`;
+    return (
+      <>
+        Project Auftrag dengan nomor = <strong>{`"${ref}"`}</strong> akan dipindahkan ke{" "}
+        <strong>{targetLabel}</strong>.
+        <br />
+        <br />
+        Project ini terdeteksi berasal dari proses Extract PDF. Pastikan status tujuan sudah benar
+        sebelum data dipindahkan.
+      </>
+    );
   }
 
   const counts = items.reduce(
@@ -198,7 +228,24 @@ function buildMoveConfirmMessage(items: Auftrag[], targetStatus: string): string
     { regular: 0, video: 0, manual: 0 } as Record<MoveProjectKind, number>,
   );
 
-  return `Anda akan memindahkan ${items.length} project ke ${targetLabel}.\n\nRingkasan kategori:\n- ${counts.regular} Project Auftrag biasa\n- ${counts.video} Project Video\n- ${counts.manual} Project Manual\n\nLanjutkan hanya jika semua pilihan dan status tujuan sudah benar.`;
+  return (
+    <>
+      Anda akan memindahkan <strong>{items.length}</strong> project ke{" "}
+      <strong>{targetLabel}</strong>.
+      <br />
+      <br />
+      Ringkasan kategori:
+      <br />
+      - {counts.regular} Project biasa hasil Extract PDF
+      <br />
+      - {counts.video} Project format Video
+      <br />
+      - {counts.manual} Project dari Input Manual
+      <br />
+      <br />
+      Lanjutkan hanya jika semua pilihan dan status tujuan sudah benar.
+    </>
+  );
 }
 
 type ProjectColorMetrics = {
@@ -1251,11 +1298,11 @@ export default function AuftraegePage() {
   const lateInfoIsMissed = lateInfoOffset !== null && lateInfoOffset < 0;
   const lateInfoDays = lateInfoTarget ? projectInfoDelayDays(lateInfoTarget) : 0;
   const lateInfoDescription = lateInfoIsMissed
-    ? `Project info belum tersedia ${lateInfoDays} hari sejak tanggal To Bali.`
-    : `Deadline kedatangan Project Info hari ini tanggal ${fmtDate(lateInfoTarget?.datenToAsia)}, Project belum tersedia hari ini.`;
+    ? `Deadline kedatangan Project Info sudah lewat ${lateInfoDays} hari dari tanggal To Bali, silakan untuk di follow up kembali.`
+    : `Deadline kedatangan Project Info hari ini, silakan untuk di follow up kembali`;
   const lateInfoStatus = lateInfoIsMissed
-    ? "Belum ada Project Info"
-    : "Hari H - Belum ada Project Info";
+    ? `Sudah Lewat ${lateInfoDays} hari - belum tersedia`
+    : "Sudah Hari H - belum tersedia";
   const lateInfoIconClass = "bg-red-500/15 text-red-600";
   const lateInfoDateClass = "text-red-600";
   const lateInfoButtonClass = "bg-red-600 hover:bg-red-700";
