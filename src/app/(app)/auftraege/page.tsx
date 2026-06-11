@@ -109,7 +109,7 @@ function isOverdate(a: Auftrag)   {
 }
 function startOfLocalDay(d: string | null | undefined): Date | null {
   if (!d) return null;
-  const match = d.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const match = d.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   const parsed = new Date(d);
   if (Number.isNaN(parsed.getTime())) return null;
@@ -123,13 +123,9 @@ function projectInfoDeadlineOffsetDays(a: Auftrag): number | null {
   if (!deadline) return null;
   return Math.floor((deadline.getTime() - today.getTime()) / 86400000);
 }
-function isDeadlineTomorrow(a: Auftrag) {
+function isProjectInfoDeadlineDueOrLate(a: Auftrag) {
   const diff = projectInfoDeadlineOffsetDays(a);
-  return diff !== null && diff >= 0 && diff <= 1;
-}
-function isMissedDeadline(a: Auftrag) {
-  const diff = projectInfoDeadlineOffsetDays(a);
-  return diff !== null && diff < 0;
+  return diff !== null && diff <= 0;
 }
 function isPiLate(a: Auftrag) {
   if (!a.piUploadedAt || !a.datenToAsia) return false;
@@ -145,14 +141,14 @@ function projectInfoDelayDays(a: Auftrag): number {
 }
 function projectInfoDeadlineTitle(a: Auftrag): string {
   const diff = projectInfoDeadlineOffsetDays(a);
-  if (diff === 0) return "Deadline Project Info hari ini";
-  if (diff === 1) return "Deadline Project Info besok";
+  if (diff === 0) return `Deadline kedatangan Project Info hari ini tanggal ${fmtDate(a.datenToAsia)}, Project belum tersedia hari ini`;
+  if (diff !== null && diff > 0) return "Deadline Project Info belum masuk hari H";
   return `Project info belum tersedia ${projectInfoDelayDays(a)} hari`;
 }
 
 // Gabungan semua kondisi "telat" — dipakai filter "Hanya Late".
 function isLateAny(a: Auftrag): boolean {
-  return isOvertime(a) || isOverdate(a) || isMissedDeadline(a) || isDeadlineTomorrow(a) || isPiLate(a);
+  return isOvertime(a) || isOverdate(a) || isProjectInfoDeadlineDueOrLate(a) || isPiLate(a);
 }
 
 function startsWithI(value: string | null | undefined): boolean {
@@ -268,12 +264,10 @@ function isWarningLikeProjectColor(color: string | null | undefined): boolean {
 
 function toBaliWarningTone(
   rowColor: string | null | undefined,
-  kind: "late" | "soon"
 ) {
   const metrics = projectColorMetrics(rowColor);
-  const warningHue = kind === "late" ? 0 : 28;
   const isNearWarningHue = metrics
-    ? metrics.saturation > 0.25 && hueDistance(metrics.hue, warningHue) <= 48
+    ? metrics.saturation > 0.25 && hueDistance(metrics.hue, 0) <= 48
     : false;
   const isDarkOrDeep = metrics
     ? metrics.luminance < 0.22 || (metrics.saturation > 0.45 && metrics.luminance < 0.32)
@@ -287,56 +281,29 @@ function toBaliWarningTone(
       ? "light"
       : "neutral";
 
-  if (kind === "late") {
-    if (level === "dark") {
-      return {
-        text: "text-red-700 dark:text-red-300",
-        focus: "focus:ring-red-500/50",
-        icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)] dark:drop-shadow-[0_0_5px_rgba(248,113,113,0.65)]",
-        lift: "[text-shadow:0_1px_1px_rgba(255,255,255,0.28),0_1px_1px_rgba(0,0,0,0.24)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.9),0_0_6px_rgba(248,113,113,0.45)]",
-      };
-    }
-
-    if (level === "light") {
-      return {
-        text: "text-red-800 dark:text-red-400",
-        focus: "focus:ring-red-600/55",
-        icon: "drop-shadow-none dark:drop-shadow-[0_0_3px_rgba(248,113,113,0.35)]",
-        lift: "[text-shadow:none] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
-      };
-    }
-
-    return {
-      text: "text-red-600 dark:text-red-400",
-      focus: "focus:ring-red-500/40",
-      icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)] dark:drop-shadow-[0_0_3px_rgba(248,113,113,0.35)]",
-      lift: "[text-shadow:0_1px_1px_rgba(255,255,255,0.22)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
-    };
-  }
-
   if (level === "dark") {
     return {
-      text: "text-orange-900 dark:text-orange-400",
-      focus: "focus:ring-orange-500/50",
-      icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)] dark:drop-shadow-[0_0_5px_rgba(251,146,60,0.65)]",
-      lift: "[text-shadow:0_1px_1px_rgba(255,255,255,0.28),0_1px_1px_rgba(0,0,0,0.24)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.9),0_0_6px_rgba(251,146,60,0.45)]",
+      text: "text-[#7f1d1d] dark:text-[#ff6b6b]",
+      focus: "focus:ring-red-500/50",
+      icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)] dark:drop-shadow-[0_0_5px_rgba(248,113,113,0.65)]",
+      lift: "[text-shadow:0_1px_0_rgba(255,255,255,0.45),0_0_1px_rgba(127,29,29,0.35)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.9),0_0_6px_rgba(248,113,113,0.45)]",
     };
   }
 
   if (level === "light") {
     return {
-      text: "text-orange-800 dark:text-orange-500",
-      focus: "focus:ring-orange-600/55",
-      icon: "drop-shadow-none dark:drop-shadow-[0_0_3px_rgba(251,146,60,0.35)]",
-      lift: "[text-shadow:none] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
+      text: "text-[#7f1d1d] dark:text-[#ff6b6b]",
+      focus: "focus:ring-red-600/55",
+      icon: "drop-shadow-[0_0_1px_rgba(127,29,29,0.45)] dark:drop-shadow-[0_0_3px_rgba(248,113,113,0.35)]",
+      lift: "[text-shadow:0_0_1px_rgba(127,29,29,0.35)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
     };
   }
 
   return {
-    text: "text-orange-600 dark:text-orange-400",
-    focus: "focus:ring-orange-500/40",
-    icon: "drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)] dark:drop-shadow-[0_0_3px_rgba(251,146,60,0.35)]",
-    lift: "[text-shadow:0_1px_1px_rgba(255,255,255,0.22)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
+    text: "text-[#7f1d1d] dark:text-[#ff6b6b]",
+    focus: "focus:ring-red-500/40",
+    icon: "drop-shadow-[0_0_1px_rgba(127,29,29,0.45)] dark:drop-shadow-[0_0_3px_rgba(248,113,113,0.35)]",
+    lift: "[text-shadow:0_0_1px_rgba(127,29,29,0.35)] dark:[text-shadow:0_1px_1px_rgba(0,0,0,0.65)]",
   };
 }
 
@@ -725,40 +692,12 @@ export default function AuftraegePage() {
               );
             }
 
-            if (isMissedDeadline(a)) {
-              const tone = toBaliWarningTone(a.rowColor, "late");
+            if (isProjectInfoDeadlineDueOrLate(a)) {
+              const tone = toBaliWarningTone(a.rowColor);
               return (
                 <button
                   type="button"
-                  className={`inline-flex w-full items-center justify-center gap-1.5 rounded px-1 py-0.5 font-mono text-xs font-bold ${tone.text} transition-colors hover:bg-red-500/10 focus:outline-none focus:ring-2 ${tone.focus}`}
-                  title={projectInfoDeadlineTitle(a)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setLateInfoTarget(a);
-                  }}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    className={`h-3 w-3 shrink-0 ${tone.icon} motion-safe:animate-pulse`}
-                    aria-hidden="true"
-                  >
-                    <path
-                      fill="currentColor"
-                      d="M12 2 1 21h22L12 2Zm0 6.5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1s-1-.45-1-1v-5c0-.55.45-1 1-1Zm0 10.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z"
-                    />
-                  </svg>
-
-                  <span className={tone.lift}>{fmtDate(a.datenToAsia)}</span>
-                </button>
-              );
-            }
-
-            if (isDeadlineTomorrow(a)) {
-              const tone = toBaliWarningTone(a.rowColor, "soon");
-              return (
-                <button
-                  type="button"
-                  className={`inline-flex w-full items-center justify-center gap-1.5 rounded px-1 py-0.5 font-mono text-xs font-bold ${tone.text} transition-colors hover:bg-orange-500/10 focus:outline-none focus:ring-2 ${tone.focus}`}
+                  className={`inline-flex w-full items-center justify-center gap-1.5 rounded px-1 py-0.5 font-mono text-xs font-extrabold ${tone.text} transition-colors hover:bg-red-500/10 focus:outline-none focus:ring-2 ${tone.focus}`}
                   title={projectInfoDeadlineTitle(a)}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -889,8 +828,7 @@ export default function AuftraegePage() {
       : a.id === selectedId
       ? "border-l-[3px] border-l-[#f5a524]"
       : isOvertime(a) ? "border-l-[3px] border-l-red-500"
-      : isMissedDeadline(a) ? "border-l-[3px] border-l-red-400"
-      : isDeadlineTomorrow(a) ? "border-l-[3px] border-l-amber-400"
+      : isProjectInfoDeadlineDueOrLate(a) ? "border-l-[3px] border-l-red-400"
       : isPiLate(a) ? "border-l-[3px] border-l-amber-300"
       : "border-l-[3px] border-l-transparent";
     return `group ${dim} ${border}`;
@@ -1311,21 +1249,16 @@ export default function AuftraegePage() {
 
   const lateInfoOffset = lateInfoTarget ? projectInfoDeadlineOffsetDays(lateInfoTarget) : null;
   const lateInfoIsMissed = lateInfoOffset !== null && lateInfoOffset < 0;
-  const lateInfoAccent = lateInfoIsMissed ? "red" : "amber";
   const lateInfoDays = lateInfoTarget ? projectInfoDelayDays(lateInfoTarget) : 0;
   const lateInfoDescription = lateInfoIsMissed
     ? `Project info belum tersedia ${lateInfoDays} hari sejak tanggal To Bali.`
-    : lateInfoOffset === 0
-      ? "Project info belum datang pada hari H deadline To Bali."
-      : "Project info belum datang, sementara deadline To Bali sudah dekat.";
+    : `Deadline kedatangan Project Info hari ini tanggal ${fmtDate(lateInfoTarget?.datenToAsia)}, Project belum tersedia hari ini.`;
   const lateInfoStatus = lateInfoIsMissed
     ? "Belum ada Project Info"
-    : lateInfoOffset === 0
-      ? "Hari H - Belum ada Project Info"
-      : "Deadline dekat - Belum ada Project Info";
-  const lateInfoIconClass = lateInfoAccent === "red" ? "bg-red-500/15 text-red-600" : "bg-amber-500/15 text-amber-600";
-  const lateInfoDateClass = lateInfoAccent === "red" ? "text-red-600" : "text-amber-600";
-  const lateInfoButtonClass = lateInfoAccent === "red" ? "bg-red-600 hover:bg-red-700" : "bg-amber-600 hover:bg-amber-700";
+    : "Hari H - Belum ada Project Info";
+  const lateInfoIconClass = "bg-red-500/15 text-red-600";
+  const lateInfoDateClass = "text-red-600";
+  const lateInfoButtonClass = "bg-red-600 hover:bg-red-700";
 
   return (
     <div className="auftraege-app flex h-full flex-col">
@@ -1345,7 +1278,7 @@ export default function AuftraegePage() {
             const count = counts[key] || 0;
             const isActive = activeTab === key;
             const lateCount = key === "AUFTRAG"
-              ? auftraege.filter((a) => a.status === "AUFTRAG" && (isMissedDeadline(a) || isDeadlineTomorrow(a))).length
+              ? auftraege.filter((a) => a.status === "AUFTRAG" && isProjectInfoDeadlineDueOrLate(a)).length
               : key === "PROJECT_INFO"
                 ? auftraege.filter((a) => a.status === "PROJECT_INFO" && isPiLate(a)).length : 0;
             return (
