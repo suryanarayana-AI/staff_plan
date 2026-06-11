@@ -843,13 +843,43 @@ export default function AuftraegePage() {
   // Primitive: PUT patch ke server + update state, TANPA record undo. Dipakai
   // oleh handleSave/move untuk apply + oleh undo/redo functions untuk replay.
   const applyPatch = useCallback(async (id: string, patch: Record<string, unknown>) => {
-    const res = await fetch(`/api/auftraege/${id}`, {
-      method: "PUT", headers: { "Content-Type": "application/json" },
+    const url = `/api/auftraege/${id}`;
+
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    if (!res.ok) throw new Error("PUT failed");
+
+    if (!res.ok) {
+      const text = await res.text();
+
+      let message = text;
+
+      try {
+        const json = JSON.parse(text);
+        message = json.detail || json.error || text;
+      } catch {
+        // response bukan JSON
+      }
+
+      console.error("PUT failed detail:", {
+        url,
+        status: res.status,
+        statusText: res.statusText,
+        body: message,
+        patch,
+      });
+
+      throw new Error(`PUT failed: ${res.status} ${message}`);
+    }
+
     const updated = await res.json();
-    setAuftraege((list) => list.map((a) => a.id === id ? updated : a));
+
+    setAuftraege((list) =>
+      list.map((a) => (a.id === id ? updated : a))
+    );
+
     return updated as Auftrag;
   }, []);
 
