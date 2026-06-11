@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 type Props = {
   title: string;
   message: string;
+  cancelLabel?: string;
   confirmLabel?: string;
   confirmVariant?: "danger" | "primary";
   onConfirm: () => void;
@@ -14,6 +15,7 @@ type Props = {
 export default function ConfirmDialog({
   title,
   message,
+  cancelLabel = "Cancel",
   confirmLabel = "Confirm",
   confirmVariant = "danger",
   onConfirm,
@@ -65,7 +67,7 @@ export default function ConfirmDialog({
         </h3>
         <p
           id="confirm-message"
-          className="mt-2 text-sm"
+          className="mt-2 whitespace-pre-line text-sm"
           style={{ color: "var(--text-secondary)" }}
         >
           {message}
@@ -79,7 +81,7 @@ export default function ConfirmDialog({
             onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
             onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-elevated)"; }}
           >
-            Cancel
+            {cancelLabel}
           </button>
           <button
             onClick={onConfirm}
