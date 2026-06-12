@@ -4,10 +4,11 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import type { Employee, Skill, EmployeeSkillRating } from "@/types";
 import EmployeeSidebar from "@/components/matrix/EmployeeSidebar";
 import RadarChart from "@/components/matrix/RadarChart";
+import SpecialistPointSearch from "@/components/specifications/SpecialistPointSearch";
 import {
   type CellKey, type ViewMode, type DirtyEntry, type FlatCol, type SortConfig, type GroupDef,
   TAB_GROUPS, RATING_COLORS, LABEL_COLORS,
-  getCellValue, parseInputValue, cycleRating, computeStats, computeGroupCoverage,
+  getCellValue, parseInputValue, cycleRating, computeGroupCoverage,
   getEmployeeSkillsForRadar, getEmployeeSkillsByCols,
 } from "@/lib/matrix-utils";
 
@@ -37,6 +38,7 @@ export default function MatrixPage() {
   const [compareEmployee, setCompareEmployee] = useState<Employee | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isAllTab = activeTab === 0;
 
   // ─── Derived data ──────────────────────────────────────
   const skillIdMap = useMemo(() => {
@@ -63,11 +65,6 @@ export default function MatrixPage() {
     }
     return list;
   }, [employees, searchName, sortConfig, skillIdMap, ratings, dirty]);
-
-  const stats = useMemo(
-    () => computeStats(employees, activeCols, skillIdMap, ratings, dirty),
-    [employees, activeCols, skillIdMap, ratings, dirty],
-  );
 
   // ─── Data fetching ─────────────────────────────────────
   useEffect(() => {
@@ -180,7 +177,9 @@ export default function MatrixPage() {
         style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-sidebar)" }}>
         <div>
           <h1 className="text-lg font-bold text-primary">SPECIALIST LIST</h1>
-          <p className="text-xs text-muted">{employees.length} employees · Click cell to rate, right-click for manual input</p>
+          <p className="text-xs text-muted">
+            {employees.length} employees · {isAllTab ? "All tab is view-only" : "Click cell to rate, right-click for manual input"}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {/* View mode toggle */}
@@ -199,6 +198,8 @@ export default function MatrixPage() {
               </button>
             ))}
           </div>
+
+          <SpecialistPointSearch skills={skills} />
 
           <div className="w-px h-6" style={{ background: "var(--border)" }} />
 
@@ -240,21 +241,6 @@ export default function MatrixPage() {
         </div>
       </div>
 
-      {/* SUMMARY CARDS */}
-      <div className="grid grid-cols-4 gap-3 px-5 py-3 shrink-0" style={{ borderBottom: "1px solid var(--border-subtle)", background: "var(--bg-subtle)" }}>
-        {[
-          { label: "Team average", value: stats.teamAvg, color: "var(--text-primary)" },
-          { label: "Skill gaps (≤2)", value: stats.gapCount, color: stats.gapCount > 0 ? "#dc2626" : "var(--text-primary)" },
-          { label: "Experts (5+/M)", value: stats.expertCount, color: "#059669" },
-          { label: "Coverage", value: `${stats.coverage}%`, color: "#2563eb" },
-        ].map((card) => (
-          <div key={card.label} className="rounded-lg px-4 py-2.5 surface border-theme">
-            <div className="text-[10px] font-medium text-muted uppercase tracking-wider">{card.label}</div>
-            <div className="text-xl font-bold" style={{ color: card.color }}>{card.value}</div>
-          </div>
-        ))}
-      </div>
-
       {/* TABS */}
       <div className="flex items-center gap-1 px-5 py-1 shrink-0 overflow-x-auto"
         style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-sidebar)" }}>
@@ -291,6 +277,7 @@ export default function MatrixPage() {
             hoverCol={hoverCol}
             sortConfig={sortConfig}
             inputRef={inputRef}
+            readOnly={isAllTab}
             onCellClick={handleCellClick}
             onCellRightClick={handleCellRightClick}
             onInputBlur={handleInputBlur}
@@ -305,7 +292,7 @@ export default function MatrixPage() {
             employees={filteredEmployees}
             groups={activeGroups}
             cols={activeCols}
-            isAllTab={activeTab === 0}
+            isAllTab={isAllTab}
             skillIdMap={skillIdMap}
             ratings={ratings}
             dirty={dirty}
@@ -331,7 +318,7 @@ export default function MatrixPage() {
           employee={sidebarEmployee}
           groups={activeGroups}
           cols={activeCols}
-          isAllTab={activeTab === 0}
+          isAllTab={isAllTab}
           skillIdMap={skillIdMap}
           ratings={ratings}
           dirty={dirty}
@@ -351,7 +338,7 @@ export default function MatrixPage() {
 function HeatmapView({
   employees, groups, cols, skillIdMap, ratings, dirty,
   editingCell, hoverRow, hoverCol, sortConfig, inputRef,
-  onCellClick, onCellRightClick, onInputBlur, onHoverRow, onHoverCol, onColumnSort, onEmployeeClick,
+  readOnly, onCellClick, onCellRightClick, onInputBlur, onHoverRow, onHoverCol, onColumnSort, onEmployeeClick,
 }: {
   employees: Employee[];
   groups: GroupDef[];
@@ -364,6 +351,7 @@ function HeatmapView({
   hoverCol: number;
   sortConfig: SortConfig;
   inputRef: React.RefObject<HTMLInputElement | null>;
+  readOnly: boolean;
   onCellClick: (empId: string, skillName: string) => void;
   onCellRightClick: (e: React.MouseEvent, empId: string, skillName: string) => void;
   onInputBlur: (empId: string, skillName: string, value: string) => void;
@@ -372,6 +360,22 @@ function HeatmapView({
   onColumnSort: (skillName: string) => void;
   onEmployeeClick: (emp: Employee) => void;
 }) {
+  const darkenHeaderColor = (hex: string, amount = 0.68, alpha = 0.86) => {
+    const clean = hex.replace("#", "");
+    const value = Number.parseInt(clean.length === 3
+      ? clean.split("").map((char) => char + char).join("")
+      : clean, 16);
+    if (!Number.isFinite(value)) return hex;
+
+    const r = (value >> 16) & 255;
+    const g = (value >> 8) & 255;
+    const b = value & 255;
+    const dark = { r: 17, g: 24, b: 39 };
+    const mix = (channel: number, target: number) => Math.round(channel + (target - channel) * amount);
+
+    return `rgba(${mix(r, dark.r)}, ${mix(g, dark.g)}, ${mix(b, dark.b)}, ${alpha})`;
+  };
+
   return (
     <table className="border-collapse">
       <thead className="sticky top-0 z-20">
@@ -401,11 +405,15 @@ function HeatmapView({
             const coverage = computeGroupCoverage(employees, g, skillIdMap, ratings, dirty);
             return (
               <th key={gi} colSpan={g.cols.length}
-                className="px-2 py-1.5 text-center text-[10px] font-bold"
-                style={{ backgroundColor: g.headerBg, border: "1px solid var(--border)" }}>
+                className="px-2 py-1.5 text-center text-[10px] font-extrabold"
+                style={{
+                  backgroundColor: darkenHeaderColor(g.headerBg, 0.66, 0.9),
+                  border: "1px solid rgba(255, 255, 255, 0.14)",
+                  color: "#F8FAFC",
+                }}>
                 <div>{g.group}{g.tag ? ` [${g.tag}]` : ""}</div>
-                <div className="mt-1 h-1 w-full rounded-full bg-black/10 overflow-hidden">
-                  <div className="h-full rounded-full bg-white/70 transition-all" style={{ width: `${coverage}%` }} />
+                <div className="mt-1 h-1 w-full rounded-full bg-white/20 overflow-hidden">
+                  <div className="h-full rounded-full bg-white/55 transition-all" style={{ width: `${coverage}%` }} />
                 </div>
               </th>
             );
@@ -418,12 +426,17 @@ function HeatmapView({
             const isSorted = sortConfig?.skillName === col.skillName;
             return (
               <th key={ci}
-                className="px-1 py-1.5 text-center text-[10px] font-semibold cursor-pointer hover:brightness-95 transition-all"
-                style={{ backgroundColor: col.subBg, minWidth: 64, border: "1px solid var(--border-subtle)", color: "var(--text-secondary)" }}
+                className="px-1 py-1.5 text-center text-[10px] font-bold cursor-pointer hover:brightness-95 transition-all"
+                style={{
+                  backgroundColor: darkenHeaderColor(col.subBg, 0.58, 0.82),
+                  minWidth: 64,
+                  border: "1px solid rgba(255, 255, 255, 0.12)",
+                  color: "#F8FAFC",
+                }}
                 title={`${col.subLabel} — Click to sort`}
                 onClick={() => onColumnSort(col.skillName)}>
                 <div className="leading-snug whitespace-normal">{col.subLabel}</div>
-                {isSorted && <span className="text-blue-600 text-[8px]">{sortConfig?.direction === "desc" ? " ▼" : " ▲"}</span>}
+                {isSorted && <span className="text-blue-200 text-[8px]">{sortConfig?.direction === "desc" ? " ▼" : " ▲"}</span>}
               </th>
             );
           })}
@@ -475,11 +488,17 @@ function HeatmapView({
 
                 return (
                   <td key={ci}
-                    className={`text-center cursor-pointer transition-all ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
+                    className={`text-center transition-all ${readOnly ? "cursor-default" : "cursor-pointer"} ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
                     style={{ minWidth: 64, border: "1px solid var(--border-subtle)" }}
                     onMouseEnter={() => onHoverCol(ci)} onMouseLeave={() => onHoverCol(-1)}
-                    onClick={() => onCellClick(emp.id, col.skillName)}
-                    onContextMenu={(e) => onCellRightClick(e, emp.id, col.skillName)}>
+                    onClick={() => { if (!readOnly) onCellClick(emp.id, col.skillName); }}
+                    onContextMenu={(e) => {
+                      if (readOnly) {
+                        e.preventDefault();
+                        return;
+                      }
+                      onCellRightClick(e, emp.id, col.skillName);
+                    }}>
                     {isEditing ? (
                       <input ref={inputRef} defaultValue={val.display}
                         onBlur={(e) => onInputBlur(emp.id, col.skillName, e.target.value)}
