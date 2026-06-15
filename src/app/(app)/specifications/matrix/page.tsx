@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import type { Employee, Skill, EmployeeSkillRating } from "@/types";
 import EmployeeSidebar from "@/components/matrix/EmployeeSidebar";
 import RadarChart from "@/components/matrix/RadarChart";
+import InputPointPanel, { type BulkPointResult } from "@/components/specifications/InputPointPanel";
 import SpecialistPointSearch from "@/components/specifications/SpecialistPointSearch";
 import {
   type CellKey, type ViewMode, type DirtyEntry, type FlatCol, type SortConfig, type GroupDef,
@@ -11,6 +12,8 @@ import {
   getCellValue, parseInputValue, cycleRating, computeGroupCoverage,
   getEmployeeSkillsForRadar, getEmployeeSkillsByCols,
 } from "@/lib/matrix-utils";
+
+type SidePanelMode = "skill-filter" | null;
 
 // ═══════════════════════════════════════════════════════════
 // MAIN PAGE
@@ -37,7 +40,13 @@ export default function MatrixPage() {
   const [sidebarEmployee, setSidebarEmployee] = useState<Employee | null>(null);
   const [compareEmployee, setCompareEmployee] = useState<Employee | null>(null);
   const [compareMode, setCompareMode] = useState(false);
+  const [sidePanelMode, setSidePanelMode] = useState<SidePanelMode>(null);
+  const [inputPointOpen, setInputPointOpen] = useState(false);
+  const [highlightedCells, setHighlightedCells] = useState<Set<CellKey>>(new Set());
+  const [toastMessage, setToastMessage] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isAllTab = activeTab === 0;
 
   // ─── Derived data ──────────────────────────────────────
@@ -122,6 +131,68 @@ export default function MatrixPage() {
     });
   }, []);
 
+  const handleInputPointClick = useCallback(() => {
+    setViewMode("heatmap");
+    setSortConfig(null);
+    setActiveTab(0);
+    setSidePanelMode(null);
+    setInputPointOpen(true);
+  }, []);
+
+  const handleSkillFilterClick = useCallback(() => {
+    setSidePanelMode((mode) => mode === "skill-filter" ? null : "skill-filter");
+  }, []);
+
+  const handlePanelClose = useCallback(() => {
+    setSidePanelMode(null);
+  }, []);
+
+  const handleInputPointClose = useCallback(() => {
+    setInputPointOpen(false);
+  }, []);
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = setTimeout(() => setToastMessage(""), 3000);
+  }, []);
+
+  const handleBulkPointSaved = useCallback((items: BulkPointResult[]) => {
+    if (items.length === 0) return;
+    const changedKeys = new Set<CellKey>();
+    setRatings((prev) => {
+      const next = new Map(prev);
+      for (const item of items) {
+        const key: CellKey = `${item.employeeId}:${item.skillId}`;
+        changedKeys.add(key);
+        next.set(key, {
+          id: item.id ?? prev.get(key)?.id ?? "",
+          employeeId: item.employeeId,
+          skillId: item.skillId,
+          rating: item.rating,
+          ratingLabel: item.ratingLabel,
+        });
+      }
+      return next;
+    });
+    setDirty((prev) => {
+      const next = new Map(prev);
+      for (const key of changedKeys) next.delete(key);
+      return next;
+    });
+    setHighlightedCells(changedKeys);
+    if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
+    highlightTimeoutRef.current = setTimeout(() => setHighlightedCells(new Set()), 2800);
+    showToast(`${items.length} point staff berhasil disimpan.`);
+  }, [showToast]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
+      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    };
+  }, []);
+
   // ─── Save ──────────────────────────────────────────────
   const handleSave = useCallback(async () => {
     if (dirty.size === 0 || saving) return;
@@ -182,6 +253,52 @@ export default function MatrixPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleInputPointClick}
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+            aria-pressed={inputPointOpen}
+            style={inputPointOpen
+              ? { border: "1px solid #2563eb", background: "rgba(37, 99, 235, 0.14)", color: "#60a5fa" }
+              : { border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--text-secondary)" }
+            }
+            onMouseEnter={e => {
+              if (!inputPointOpen) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)";
+            }}
+            onMouseLeave={e => {
+              if (!inputPointOpen) (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-elevated)";
+            }}
+            title="Buka panel Input Point Staff"
+          >
+            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 7.125L16.875 4.5M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+            </svg>
+            Input Point
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSkillFilterClick}
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+            aria-pressed={sidePanelMode === "skill-filter"}
+            style={sidePanelMode === "skill-filter"
+              ? { border: "1px solid #2563eb", background: "rgba(37, 99, 235, 0.14)", color: "#60a5fa" }
+              : { border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--text-secondary)" }
+            }
+            onMouseEnter={e => {
+              if (sidePanelMode !== "skill-filter") (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)";
+            }}
+            onMouseLeave={e => {
+              if (sidePanelMode !== "skill-filter") (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-elevated)";
+            }}
+          >
+            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 3c2.755 0 5.455.232 8.083.678.533.09.917.556.917 1.096v1.044a2.25 2.25 0 01-.659 1.591l-5.432 5.432a2.25 2.25 0 00-.659 1.591v2.927a2.25 2.25 0 01-1.244 2.013l-2.25 1.125A.75.75 0 019.75 19.82v-5.388a2.25 2.25 0 00-.659-1.591L3.659 7.409A2.25 2.25 0 013 5.818V4.774c0-.54.384-1.006.917-1.096A48.32 48.32 0 0112 3z" />
+            </svg>
+            Skill Filter
+          </button>
+
           {/* View mode toggle */}
           <div className="flex rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)", background: "var(--bg-subtle)" }}>
             {(["heatmap", "radar", "list"] as const).map((mode) => (
@@ -198,10 +315,6 @@ export default function MatrixPage() {
               </button>
             ))}
           </div>
-
-          <SpecialistPointSearch skills={skills} />
-
-          <div className="w-px h-6" style={{ background: "var(--border)" }} />
 
           {/* Search */}
           <div className="relative">
@@ -244,15 +357,15 @@ export default function MatrixPage() {
       {/* TABS */}
       <div className="flex items-center gap-1 px-5 py-1 shrink-0 overflow-x-auto"
         style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-sidebar)" }}>
-        {TAB_GROUPS.map((tab, i) => (
-          <button key={i} onClick={() => { setActiveTab(i); setSortConfig(null); }}
+        {TAB_GROUPS.slice(0, 1).map((tab, i) => (
+          <button key={i} onClick={() => { setActiveTab(0); setSortConfig(null); }}
             className="px-3 py-2 text-xs font-medium rounded-t-lg whitespace-nowrap transition-colors"
-            style={activeTab === i
+            style={activeTab === 0
               ? { background: "var(--nav-active-bg)", color: "var(--nav-active-text)", borderBottom: "2px solid var(--nav-active-text)" }
               : { color: "var(--text-muted)" }
             }
-            onMouseEnter={e => { if (activeTab !== i) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
-            onMouseLeave={e => { if (activeTab !== i) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
+            onMouseEnter={e => { if (activeTab !== 0) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+            onMouseLeave={e => { if (activeTab !== 0) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
           >
             {tab.label}
             <span className="ml-1 text-[10px] text-muted">{tab.groups.flatMap((g) => g.cols).length}</span>
@@ -263,54 +376,162 @@ export default function MatrixPage() {
       {error && <div className="mx-5 mt-2 rounded-lg border border-red-200 dark:border-red-800/50 bg-red-100 dark:bg-red-950/80 px-3 py-2 text-sm text-red-700 dark:text-red-300">{error}</div>}
 
       {/* ═══ MAIN CONTENT ═══ */}
-      <div className="flex-1 overflow-auto">
-        {viewMode === "heatmap" && (
-          <HeatmapView
-            employees={filteredEmployees}
-            groups={activeGroups}
-            cols={activeCols}
-            skillIdMap={skillIdMap}
-            ratings={ratings}
-            dirty={dirty}
-            editingCell={editingCell}
-            hoverRow={hoverRow}
-            hoverCol={hoverCol}
-            sortConfig={sortConfig}
-            inputRef={inputRef}
-            readOnly={isAllTab}
-            onCellClick={handleCellClick}
-            onCellRightClick={handleCellRightClick}
-            onInputBlur={handleInputBlur}
-            onHoverRow={setHoverRow}
-            onHoverCol={setHoverCol}
-            onColumnSort={handleColumnSort}
-            onEmployeeClick={handleEmployeeClick}
-          />
-        )}
-        {viewMode === "radar" && (
-          <RadarView
-            employees={filteredEmployees}
-            groups={activeGroups}
-            cols={activeCols}
-            isAllTab={isAllTab}
-            skillIdMap={skillIdMap}
-            ratings={ratings}
-            dirty={dirty}
-            onEmployeeClick={handleEmployeeClick}
-          />
-        )}
-        {viewMode === "list" && (
-          <ListView
-            employees={filteredEmployees}
-            groups={activeGroups}
-            cols={activeCols}
-            skillIdMap={skillIdMap}
-            ratings={ratings}
-            dirty={dirty}
-            onEmployeeClick={handleEmployeeClick}
-          />
+      <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+        <div className="min-h-0 flex-1 overflow-auto">
+          {viewMode === "heatmap" && (
+            <HeatmapView
+              employees={filteredEmployees}
+              groups={activeGroups}
+              cols={activeCols}
+              skillIdMap={skillIdMap}
+              ratings={ratings}
+              dirty={dirty}
+              editingCell={editingCell}
+              hoverRow={hoverRow}
+              hoverCol={hoverCol}
+              sortConfig={sortConfig}
+              inputRef={inputRef}
+              readOnly={isAllTab}
+              highlightedCells={highlightedCells}
+              onCellClick={handleCellClick}
+              onCellRightClick={handleCellRightClick}
+              onInputBlur={handleInputBlur}
+              onHoverRow={setHoverRow}
+              onHoverCol={setHoverCol}
+              onColumnSort={handleColumnSort}
+              onEmployeeClick={handleEmployeeClick}
+            />
+          )}
+          {viewMode === "radar" && (
+            <RadarView
+              employees={filteredEmployees}
+              groups={activeGroups}
+              cols={activeCols}
+              isAllTab={isAllTab}
+              skillIdMap={skillIdMap}
+              ratings={ratings}
+              dirty={dirty}
+              onEmployeeClick={handleEmployeeClick}
+            />
+          )}
+          {viewMode === "list" && (
+            <ListView
+              employees={filteredEmployees}
+              groups={activeGroups}
+              cols={activeCols}
+              skillIdMap={skillIdMap}
+              ratings={ratings}
+              dirty={dirty}
+              onEmployeeClick={handleEmployeeClick}
+            />
+          )}
+        </div>
+
+        {sidePanelMode === "skill-filter" && (
+          <aside
+            className="max-h-[62vh] shrink-0 overflow-hidden xl:max-h-none xl:w-[360px] xl:border-l"
+            style={{
+              borderTop: "1px solid var(--border)",
+              borderColor: "var(--border)",
+              background: "var(--bg-sidebar)",
+            }}
+            >
+              <div
+                className="flex items-center justify-between gap-2 px-2 py-2"
+                style={{ borderBottom: "1px solid var(--border)" }}
+              >
+                <div className="min-w-0">
+                <div className="text-sm font-semibold text-primary">Skill Filter</div>
+                <div className="truncate text-[11px] text-muted">Filter staff berdasarkan point.</div>
+              </div>
+              <button
+                type="button"
+                onClick={handlePanelClose}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors"
+                title="Tutup panel"
+                aria-label="Tutup panel"
+                aria-expanded={Boolean(sidePanelMode)}
+                style={{
+                  border: "1px solid var(--border)",
+                  color: "var(--text-secondary)",
+                  background: "var(--bg-elevated)",
+                }}
+              >
+                <svg
+                  className="h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={2}
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+                </svg>
+              </button>
+            </div>
+            <div className="h-[calc(100%-44px)] overflow-y-auto">
+              <SpecialistPointSearch skills={skills} />
+            </div>
+          </aside>
         )}
       </div>
+
+      {inputPointOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="input-point-title"
+        >
+          <div
+            className="flex h-[88vh] w-full max-w-5xl min-h-0 flex-col overflow-hidden rounded-xl shadow-2xl"
+            style={{ border: "1px solid var(--border)", background: "var(--bg-sidebar)" }}
+          >
+            <div
+              className="flex items-center justify-between gap-4 px-5 py-4"
+              style={{ borderBottom: "1px solid var(--border)" }}
+            >
+              <div className="min-w-0">
+                <h2 id="input-point-title" className="text-lg font-bold text-primary">Input Point Staff</h2>
+                <p className="mt-0.5 text-xs text-muted">Input/update nilai point staff dengan preview sebelum save.</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleInputPointClose}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors"
+                title="Tutup Input Point"
+                aria-label="Tutup Input Point"
+                style={{ border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--text-secondary)" }}
+              >
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <InputPointPanel
+                groups={TAB_GROUPS[0].groups}
+                employees={employees}
+                skills={skills}
+                skillIdMap={skillIdMap}
+                ratings={ratings}
+                dirty={dirty}
+                onSaved={handleBulkPointSaved}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toastMessage && (
+        <div
+          className="fixed bottom-4 right-4 z-[80] rounded-lg px-4 py-3 text-sm font-semibold text-white shadow-lg"
+          style={{ background: "#16a34a" }}
+          role="status"
+        >
+          {toastMessage}
+        </div>
+      )}
 
       {/* ═══ SIDEBAR ═══ */}
       {sidebarEmployee && (
@@ -338,7 +559,7 @@ export default function MatrixPage() {
 function HeatmapView({
   employees, groups, cols, skillIdMap, ratings, dirty,
   editingCell, hoverRow, hoverCol, sortConfig, inputRef,
-  readOnly, onCellClick, onCellRightClick, onInputBlur, onHoverRow, onHoverCol, onColumnSort, onEmployeeClick,
+  readOnly, highlightedCells, onCellClick, onCellRightClick, onInputBlur, onHoverRow, onHoverCol, onColumnSort, onEmployeeClick,
 }: {
   employees: Employee[];
   groups: GroupDef[];
@@ -352,6 +573,7 @@ function HeatmapView({
   sortConfig: SortConfig;
   inputRef: React.RefObject<HTMLInputElement | null>;
   readOnly: boolean;
+  highlightedCells: Set<CellKey>;
   onCellClick: (empId: string, skillName: string) => void;
   onCellRightClick: (e: React.MouseEvent, empId: string, skillName: string) => void;
   onInputBlur: (empId: string, skillName: string, value: string) => void;
@@ -360,7 +582,7 @@ function HeatmapView({
   onColumnSort: (skillName: string) => void;
   onEmployeeClick: (emp: Employee) => void;
 }) {
-  const darkenHeaderColor = (hex: string, amount = 0.68, alpha = 0.86) => {
+  const darkenHeaderColor = (hex: string, amount = 0.68, alpha = 1) => {
     const clean = hex.replace("#", "");
     const value = Number.parseInt(clean.length === 3
       ? clean.split("").map((char) => char + char).join("")
@@ -376,18 +598,21 @@ function HeatmapView({
     return `rgba(${mix(r, dark.r)}, ${mix(g, dark.g)}, ${mix(b, dark.b)}, ${alpha})`;
   };
 
+  const frozenDividerShadow = "8px 0 14px -12px rgba(0, 0, 0, 0.9)";
+  const headerShadow = "0 10px 18px -16px rgba(0, 0, 0, 0.9)";
+
   return (
-    <table className="border-collapse">
-      <thead className="sticky top-0 z-20">
+    <table className="border-separate border-spacing-0">
+      <thead className="sticky top-0 z-50" style={{ background: "var(--bg-sidebar)", boxShadow: headerShadow }}>
         {/* Row 1: Schwierigkeit */}
         <tr>
-          <th className="sticky left-0 z-30 px-3 py-1 text-left text-[10px] font-bold uppercase tracking-wider"
-            style={{ background: "var(--bg-sidebar)", border: "1px solid var(--border)", color: "var(--text-muted)" }} colSpan={3}>
+          <th className="sticky left-0 z-50 px-3 py-1 text-left text-[10px] font-bold uppercase tracking-wider"
+            style={{ background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }} colSpan={3}>
             Schwierigkeit
           </th>
           {cols.map((col, ci) => (
             <th key={ci} className="px-1 py-1 text-center text-[10px] font-bold min-w-[64px]"
-              style={{ border: "1px solid var(--border-subtle)", background: "var(--bg-sidebar)", color: "var(--text-muted)" }}>
+              style={{ background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
               {col.schwierigkeit}
             </th>
           ))}
@@ -395,10 +620,10 @@ function HeatmapView({
 
         {/* Row 2: Group headers */}
         <tr>
-          <th className="sticky left-0 z-30" rowSpan={2} style={{ minWidth: 42, background: "var(--bg-sidebar)", border: "1px solid var(--border)" }}></th>
-          <th className="sticky left-[42px] z-30" rowSpan={2} style={{ minWidth: 130, background: "var(--bg-sidebar)", border: "1px solid var(--border)" }}></th>
-          <th className="sticky left-[172px] z-30 px-2 py-1 text-[10px] font-bold uppercase"
-            rowSpan={2} style={{ minWidth: 90, background: "var(--bg-sidebar)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
+          <th className="sticky left-0 z-50" rowSpan={2} style={{ minWidth: 42, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)" }}></th>
+          <th className="sticky left-[42px] z-50" rowSpan={2} style={{ minWidth: 130, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)" }}></th>
+          <th className="sticky left-[172px] z-50 px-2 py-1 text-[10px] font-bold uppercase"
+            rowSpan={2} style={{ minWidth: 90, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }}>
             Jabatan
           </th>
           {groups.map((g, gi) => {
@@ -407,7 +632,8 @@ function HeatmapView({
               <th key={gi} colSpan={g.cols.length}
                 className="px-2 py-1.5 text-center text-[10px] font-extrabold"
                 style={{
-                  backgroundColor: darkenHeaderColor(g.headerBg, 0.66, 0.9),
+                  backgroundClip: "padding-box",
+                  backgroundColor: darkenHeaderColor(g.headerBg, 0.66, 1),
                   border: "1px solid rgba(255, 255, 255, 0.14)",
                   color: "#F8FAFC",
                 }}>
@@ -428,7 +654,8 @@ function HeatmapView({
               <th key={ci}
                 className="px-1 py-1.5 text-center text-[10px] font-bold cursor-pointer hover:brightness-95 transition-all"
                 style={{
-                  backgroundColor: darkenHeaderColor(col.subBg, 0.58, 0.82),
+                  backgroundClip: "padding-box",
+                  backgroundColor: darkenHeaderColor(col.subBg, 0.58, 1),
                   minWidth: 64,
                   border: "1px solid rgba(255, 255, 255, 0.12)",
                   color: "#F8FAFC",
@@ -444,13 +671,13 @@ function HeatmapView({
 
         {/* Row 4: Staff / Jabatan */}
         <tr style={{ background: "var(--bg-sidebar)" }}>
-          <th className="sticky left-0 z-30 px-2 py-1.5 text-[10px] font-bold text-center uppercase"
-            style={{ minWidth: 42, background: "var(--bg-sidebar)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>No</th>
-          <th className="sticky left-[42px] z-30 px-2 py-1.5 text-[10px] font-bold text-left uppercase"
-            style={{ minWidth: 130, background: "var(--bg-sidebar)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>Staff</th>
-          <th className="sticky left-[172px] z-30 px-2 py-1.5 text-[10px] font-bold text-left uppercase"
-            style={{ minWidth: 90, background: "var(--bg-sidebar)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>Jabatan</th>
-          {cols.map((_, ci) => <th key={ci} style={{ border: "1px solid var(--border-subtle)", background: "var(--bg-sidebar)" }} />)}
+          <th className="sticky left-0 z-50 px-2 py-1.5 text-[10px] font-bold text-center uppercase"
+            style={{ minWidth: 42, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", color: "var(--text-muted)" }}>No</th>
+          <th className="sticky left-[42px] z-50 px-2 py-1.5 text-[10px] font-bold text-left uppercase"
+            style={{ minWidth: 130, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", color: "var(--text-muted)" }}>Staff</th>
+          <th className="sticky left-[172px] z-50 px-2 py-1.5 text-[10px] font-bold text-left uppercase"
+            style={{ minWidth: 90, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }}>Jabatan</th>
+          {cols.map((_, ci) => <th key={ci} style={{ background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border-subtle)" }} />)}
         </tr>
       </thead>
 
@@ -461,17 +688,17 @@ function HeatmapView({
           return (
             <tr key={emp.id}
               onMouseEnter={() => onHoverRow(empIdx)} onMouseLeave={() => onHoverRow(-1)}>
-              <td className="sticky left-0 z-10 px-2 py-1.5 text-center text-[10px] font-medium"
-                style={{ background: rowBg, border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
+              <td className="sticky left-0 z-30 px-2 py-1.5 text-center text-[10px] font-medium"
+                style={{ background: rowBg, backgroundClip: "padding-box", border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
                 {empIdx + 1}
               </td>
-              <td className="sticky left-[42px] z-10 px-2 py-1.5 cursor-pointer group"
-                style={{ background: rowBg, border: "1px solid var(--border-subtle)" }}
+              <td className="sticky left-[42px] z-30 px-2 py-1.5 cursor-pointer group"
+                style={{ background: rowBg, backgroundClip: "padding-box", border: "1px solid var(--border-subtle)" }}
                 onClick={() => onEmployeeClick(emp)}>
                 <div className="text-xs font-semibold group-hover:text-blue-600 transition-colors" style={{ color: "var(--text-primary)" }}>{emp.name}</div>
               </td>
-              <td className="sticky left-[172px] z-10 px-2 py-1.5"
-                style={{ background: rowBg, border: "1px solid var(--border-subtle)" }}>
+              <td className="sticky left-[172px] z-30 px-2 py-1.5"
+                style={{ background: rowBg, backgroundClip: "padding-box", border: "1px solid var(--border-subtle)", boxShadow: frozenDividerShadow }}>
                 <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>{emp.position || "-"}</div>
               </td>
 
@@ -481,6 +708,7 @@ function HeatmapView({
                 const val = getCellValue(emp.id, col.skillName, skillIdMap, ratings, dirty);
                 const isEditing = editingCell === cellKey;
                 const isDirtyCell = skillId ? dirty.has(cellKey) : false;
+                const isHighlightedCell = highlightedCells.has(cellKey);
                 const isColHovered = hoverCol === ci;
                 const colorInfo = val.label && LABEL_COLORS[val.label]
                   ? LABEL_COLORS[val.label]
@@ -488,7 +716,7 @@ function HeatmapView({
 
                 return (
                   <td key={ci}
-                    className={`text-center transition-all ${readOnly ? "cursor-default" : "cursor-pointer"} ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
+                    className={`text-center transition-all duration-300 ${readOnly ? "cursor-default" : "cursor-pointer"} ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isHighlightedCell ? "ring-2 ring-inset ring-green-400" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
                     style={{ minWidth: 64, border: "1px solid var(--border-subtle)" }}
                     onMouseEnter={() => onHoverCol(ci)} onMouseLeave={() => onHoverCol(-1)}
                     onClick={() => { if (!readOnly) onCellClick(emp.id, col.skillName); }}

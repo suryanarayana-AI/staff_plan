@@ -84,6 +84,9 @@ export const COLUMN_STRUCTURE: GroupDef[] = [
   { group: "Stahl", tag: "", headerBg: "#FFD966", subBg: "#FFE699", cols: [
     { skillName: "Stahlkonstruktion", subLabel: "Stahlkonstruktion", schwierigkeit: "**" },
   ]},
+  { group: "Mastskelett", tag: "", headerBg: "#C9C9C9", subBg: "#DCDCDC", cols: [
+    { skillName: "Mastskelett", subLabel: "Mastskelett", schwierigkeit: "" },
+  ]},
   { group: "Leitungen", tag: "", headerBg: "#8E97A5", subBg: "#B9BEC8", cols: [
     { skillName: "Leitungen", subLabel: "Pipes", schwierigkeit: "**" },
   ]},
@@ -134,6 +137,15 @@ export const COLUMN_STRUCTURE: GroupDef[] = [
   { group: "BIM Cloud", tag: "IT", headerBg: "#FFD966", subBg: "#FFE699", cols: [
     { skillName: "BIM Cloud", subLabel: "BIM Cloud / Teamwork", schwierigkeit: "" },
   ]},
+  { group: "Trainer", tag: "", headerBg: "#A9D18E", subBg: "#C5E0B4", cols: [
+    { skillName: "Trainer", subLabel: "Trainer", schwierigkeit: "" },
+  ]},
+  { group: "Kontrolle/ Finishing", tag: "", headerBg: "#9DC3E6", subBg: "#BDD7EE", cols: [
+    { skillName: "Kontrolle/ Finishing", subLabel: "Kontrolle/ Finishing", schwierigkeit: "" },
+  ]},
+  { group: "BIMmTOOL", tag: "", headerBg: "#ADADAD", subBg: "#D0CFCF", cols: [
+    { skillName: "BIMmTOOL", subLabel: "BIMmTOOL", schwierigkeit: "" },
+  ]},
   { group: "2D", tag: "", headerBg: "#9999FF", subBg: "#9999FF", cols: [
     { skillName: "2D", subLabel: "DWG", schwierigkeit: "***" },
   ]},
@@ -143,10 +155,10 @@ export const TAB_GROUPS = [
   { label: "View All", groups: COLUMN_STRUCTURE },
   { label: "IT & Register", groups: COLUMN_STRUCTURE.filter((g) => ["IT", "Register"].includes(g.group)) },
   { label: "Preparing", groups: COLUMN_STRUCTURE.filter((g) => g.group === "Preparing") },
-  { label: "3D Modeling", groups: COLUMN_STRUCTURE.filter((g) => ["Decken", "Wände", "Dach", "Slanted Obj.", "Türen", "Fenster", "Einrichtung", "Treppe", "Geländer", "Stahl", "Leitungen", "Fassade/Decoration", "3D Terrain / Umgebung"].includes(g.group)) },
+  { label: "3D Modeling", groups: COLUMN_STRUCTURE.filter((g) => ["Decken", "Wände", "Dach", "Slanted Obj.", "Türen", "Fenster", "Einrichtung", "Treppe", "Geländer", "Stahl", "Mastskelett", "Leitungen", "Fassade/Decoration", "3D Terrain / Umgebung"].includes(g.group)) },
   { label: "Bemassung & Layout", groups: COLUMN_STRUCTURE.filter((g) => ["Bemassung", "Layout / Partner", "Additional AC Tools"].includes(g.group)) },
   { label: "Import / Export", groups: COLUMN_STRUCTURE.filter((g) => g.group === "Import- & Export-Übersetzer") },
-  { label: "Add-On & Kontrolle", groups: COLUMN_STRUCTURE.filter((g) => ["Kontrolle", "Add-On", "Werbung"].includes(g.group)) },
+  { label: "Add-On & Kontrolle", groups: COLUMN_STRUCTURE.filter((g) => ["Kontrolle", "Add-On", "Werbung", "Trainer", "Kontrolle/ Finishing", "BIMmTOOL"].includes(g.group)) },
   { label: "Bibliotheken & BIM", groups: COLUMN_STRUCTURE.filter((g) => ["Bibliotheken / Attribute", "BIM Cloud"].includes(g.group)) },
   { label: "2D", groups: COLUMN_STRUCTURE.filter((g) => g.group === "2D") },
 ];

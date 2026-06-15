@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { LABEL_COLORS, RATING_COLORS } from "@/lib/matrix-utils";
 
 type SkillOption = {
   id: string;
@@ -21,6 +21,65 @@ type SearchResult = {
   ratingLabel: string;
 };
 
+const LEGEND_ITEMS = [
+  {
+    key: "1",
+    label: "Selanjutnya",
+    projectUse: "Tidak berpartisipasi dalam proyek aktif",
+    experienceProject: "0 Projekte",
+    experienceTime: "0",
+    description: "Latihan, melalui proyek latihan atau latihan.",
+  },
+  {
+    key: "2",
+    label: "Dalam proses",
+    projectUse: "Ikut Projek dengan hati-hati",
+    experienceProject: "min. 1 Projek",
+    experienceTime: "min. 1 bulan",
+    description: "Pelatihan dasar selesai, dapat membantu proyek dengan pengawasan.",
+  },
+  {
+    key: "3",
+    label: "Sudah Bisa",
+    projectUse: "Ikut Projek, membuat konstruksi secara mandiri",
+    experienceProject: "min. 5 Projek",
+    experienceTime: "min. 6 bulan",
+    description: "Dapat secara mandiri memutuskan alat mana yang akan digunakan dan menggunakannya untuk memodelkan objek.",
+  },
+  {
+    key: "4",
+    label: "Sudah Bisa",
+    projectUse: "Pekerjaan dan Team work projek",
+    experienceProject: "min. 20 Projek",
+    experienceTime: "min. 18 bulan",
+    description: "Spesialis wiraswasta, hanya membantu dalam proyek Anda sendiri dan dapat melakukan kontrol.",
+  },
+  {
+    key: "5",
+    label: "Sudah Bisa",
+    projectUse: "Pekerjaan dan Team work projek",
+    experienceProject: "min. 30 Projek",
+    experienceTime: "min. 24 bulan",
+    description: "Spesialis untuk pertanyaan yang tersedia, dapat menjawab pertanyaan tanpa berpikir panjang, menjaga karyawan lain, dan mengevaluasi karyawan.",
+  },
+  {
+    key: "M",
+    label: "Sudah Bisa",
+    projectUse: "Meeting, Pekerjaan dan Team work projek",
+    experienceProject: "min. 30 Projek",
+    experienceTime: "min. 24 bulan",
+    description: "Menguasai atau Master: bertanggung jawab atas aliran informasi di daerahnya, harus mendidik dirinya sendiri dan bertanggung jawab untuk pelatihan lebih lanjut dari para spesialis, dapat mengevaluasi dan mengklasifikasikan karyawan lain.",
+  },
+  {
+    key: "W",
+    label: "Sudah Bisa",
+    projectUse: "Meeting, Pekerjaan dan Team work projek",
+    experienceProject: "min. 30 Projek",
+    experienceTime: "min. 24 bulan",
+    description: "Wakil Master: harus melakukan semua yang dapat dilakukan oleh Master dan bertanggung jawab atas pekerjaan ini tanpa kehadiran Master.",
+  },
+] as const;
+
 function getSkillGroup(skill: SkillOption): string {
   return skill.group ?? skill.category ?? "";
 }
@@ -36,12 +95,13 @@ export default function SpecialistPointSearch({
 }: {
   skills: SkillOption[];
 }) {
-  const [open, setOpen] = useState(false);
   const [selectedSkillId, setSelectedSkillId] = useState("");
   const [selectedPoint, setSelectedPoint] = useState<number | null>(null);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [selectedLegendKey, setSelectedLegendKey] = useState<(typeof LEGEND_ITEMS)[number]["key"] | null>(null);
+  const [legendOpen, setLegendOpen] = useState(false);
   const searchSeqRef = useRef(0);
 
   const sortedSkills = useMemo(
@@ -54,18 +114,22 @@ export default function SpecialistPointSearch({
     [selectedSkillId, sortedSkills],
   );
 
-  async function handlePointClick(point: number) {
-    if (!selectedSkillId) return;
+  const selectedLegend = useMemo(
+    () => LEGEND_ITEMS.find((item) => item.key === selectedLegendKey) ?? null,
+    [selectedLegendKey],
+  );
+
+  async function handleSearch() {
+    if (!selectedSkillId || selectedPoint === null) return;
     const searchSeq = searchSeqRef.current + 1;
     searchSeqRef.current = searchSeq;
-    setSelectedPoint(point);
     setLoading(true);
     setError("");
     setResults([]);
 
     const params = new URLSearchParams({
       skillId: selectedSkillId,
-      point: String(point),
+      point: String(selectedPoint),
     });
 
     try {
@@ -89,109 +153,21 @@ export default function SpecialistPointSearch({
   }
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        title="Skill Filter"
-        aria-label="Open specialist point filter"
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors"
-        style={{
-          borderColor: selectedPoint !== null ? "#2563eb" : "var(--border)",
-          background: selectedPoint !== null ? "rgba(37, 99, 235, 0.12)" : "var(--bg-elevated)",
-          color: selectedPoint !== null ? "#2563eb" : "var(--text-secondary)",
-        }}
-      >
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={2}
-          stroke="currentColor"
-          aria-hidden="true"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 3c2.755 0 5.455.232 8.083.678.533.09.917.556.917 1.096v1.044a2.25 2.25 0 01-.659 1.591l-5.432 5.432a2.25 2.25 0 00-.659 1.591v2.927a2.25 2.25 0 01-1.244 2.013l-2.25 1.125A.75.75 0 019.75 19.82v-5.388a2.25 2.25 0 00-.659-1.591L3.659 7.409A2.25 2.25 0 013 5.818V4.774c0-.54.384-1.006.917-1.096A48.32 48.32 0 0112 3z"
-          />
-        </svg>
-        <span>Skill Filter</span>
-      </button>
-
-      {open && typeof document !== "undefined" && createPortal(
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="specialist-point-search-title"
-        >
-          <button
-            type="button"
-            aria-label="Close specialist point search"
-            className="absolute inset-0 cursor-default"
-            style={{
-              background: "rgba(3, 7, 18, 0.55)",
-              backdropFilter: "blur(7px)",
-            }}
-            onClick={() => setOpen(false)}
-          />
-          <div
-            className="relative flex w-full max-w-[820px] flex-col rounded-xl p-6 shadow-2xl"
-            style={{
-              background: "var(--bg-elevated)",
-              border: "1px solid var(--border)",
-              color: "var(--text-primary)",
-              height: "min(760px, calc(100vh - 48px))",
-            }}
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 id="specialist-point-search-title" className="text-sm font-semibold">
-                  Specialist Point Search
-                </h3>
-                <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-                  Filter staff berdasarkan specialist dan point skill.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Close"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors"
-                style={{
-                  border: "1px solid var(--border)",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={2}
-                  stroke="currentColor"
-                  aria-hidden="true"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-
-            <label
-              className="mt-3 block text-[10px] font-semibold uppercase tracking-wider"
-              style={{ color: "var(--text-muted)" }}
-            >
+    <div className="flex h-full min-h-0 flex-col gap-2 p-2">
+      <section className="rounded-lg border-theme surface">
+          <div className="px-3 pb-3 pt-3">
+            <label className="block text-xs font-medium text-secondary" htmlFor="specialist-filter-skill">
               Specialist
             </label>
             <select
+              id="specialist-filter-skill"
               value={selectedSkillId}
               onChange={(e) => {
                 setSelectedSkillId(e.target.value);
-                setSelectedPoint(null);
                 setResults([]);
                 setError("");
               }}
-              className="mt-1 w-full rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="mt-1 w-full rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
               style={{
                 border: "1px solid var(--input-border)",
                 background: "var(--input-bg)",
@@ -206,110 +182,189 @@ export default function SpecialistPointSearch({
               ))}
             </select>
 
-            <div className="mt-3 flex items-center justify-between">
-              <div
-                className="text-[10px] font-semibold uppercase tracking-wider"
-                style={{ color: "var(--text-muted)" }}
-              >
-                Point
-              </div>
-              {selectedPoint !== null && (
-                <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Point {selectedPoint}
-                </div>
-              )}
-            </div>
-            <div className="mt-1 grid grid-cols-5 gap-1.5">
-              {[1, 2, 3, 4, 5].map((point) => {
-                const active = selectedPoint === point;
-                return (
-                  <button
-                    key={point}
-                    type="button"
-                    onClick={() => handlePointClick(point)}
-                    disabled={!selectedSkillId}
-                    className="h-9 rounded-md text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-                    style={
-                      active
-                        ? { background: "#2563eb", color: "#fff" }
-                        : {
-                            border: "1px solid var(--border)",
-                            background: "var(--bg-subtle)",
-                            color: "var(--text-secondary)",
-                          }
-                    }
-                  >
-                    {point}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              className="mt-4 flex min-h-0 flex-1 flex-col rounded-lg p-4"
+            <label className="mt-3 block text-xs font-medium text-secondary" htmlFor="specialist-filter-point">
+              Point
+            </label>
+            <select
+              id="specialist-filter-point"
+              value={selectedPoint ?? ""}
+              onChange={(e) => {
+                setSelectedPoint(e.target.value ? Number(e.target.value) : null);
+                setResults([]);
+                setError("");
+              }}
+              className="mt-1 w-full rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
               style={{
-                background: "rgba(0, 0, 0, 0.08)",
-                border: "1px solid var(--border-subtle)",
+                border: "1px solid var(--input-border)",
+                background: "var(--input-bg)",
+                color: "var(--input-text)",
               }}
             >
-              {selectedSkill && selectedPoint !== null ? (
-                <>
-                  <div className="text-xs font-semibold">
-                    Point {selectedPoint} - {getSkillLabel(selectedSkill)}
-                  </div>
-                  <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-                    {loading ? "Loading..." : `${results.length} staff found`}
-                  </div>
+              <option value="">Pilih point</option>
+              {[1, 2, 3, 4, 5].map((point) => (
+                <option key={point} value={point}>
+                  {point}
+                </option>
+              ))}
+            </select>
 
-                  {error && (
-                    <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-700">
-                      {error}
-                    </div>
-                  )}
+            <button
+              type="button"
+              onClick={handleSearch}
+              disabled={!selectedSkillId || selectedPoint === null || loading}
+              className="mt-3 h-9 w-full rounded-md bg-blue-600 px-3 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {loading ? "Searching..." : "Search"}
+            </button>
 
-                  {!loading && !error && (
-                    <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
-                      {results.length > 0 ? (
-                        <div className="space-y-1">
-                          {results.map((result) => (
-                            <div
-                              key={`${result.employeeId}:${result.skillId}`}
-                              className="rounded-md px-3 py-2"
-                              style={{ background: "var(--bg-elevated)" }}
-                            >
-                              <div className="text-sm font-medium">{result.employeeName}</div>
-                              {result.position && (
-                                <div className="text-xs" style={{ color: "var(--text-muted)" }}>
-                                  {result.position}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
+            <div className="mt-4">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-primary">Results ({results.length})</h4>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                {selectedSkill && selectedPoint !== null
+                  ? `Staff with point ${selectedPoint} in the selected specialty.`
+                  : "Pilih specialist dan point untuk melihat staff."}
+              </p>
+
+              {error && (
+                <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/60 dark:text-red-300">
+                  {error}
+                </div>
+              )}
+
+              {!loading && !error && selectedSkill && selectedPoint !== null && (
+                <div className="mt-3 max-h-64 overflow-y-auto pr-1">
+                  {results.length > 0 ? (
+                    <div className="space-y-1">
+                      {results.map((result) => (
                         <div
-                          className="flex h-full items-center justify-center py-4 text-center text-xs"
-                          style={{ color: "var(--text-muted)" }}
+                          key={`${result.employeeId}:${result.skillId}`}
+                          className="flex items-center gap-2 rounded-md px-2 py-1.5"
+                          style={{ border: "1px solid var(--border-subtle)", background: "var(--bg-subtle)" }}
                         >
-                          Tidak ada staff untuk point ini.
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white">
+                            {result.employeeName.slice(0, 1).toUpperCase()}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-primary">{result.employeeName}</div>
+                            <div className="truncate text-[10px] text-muted">{result.position || "No position"}</div>
+                          </div>
                         </div>
-                      )}
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-md px-3 py-4 text-center text-xs text-muted surface-subtle">
+                      Tidak ada staff untuk point ini.
                     </div>
                   )}
-                </>
-              ) : (
-                <div
-                  className="flex flex-1 items-center justify-center py-5 text-center text-xs"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  Pilih specialist dan point.
+                </div>
+              )}
+
+              {selectedSkill && selectedPoint !== null && !loading && !error && (
+                <div className="mt-3 text-xs font-medium text-green-600 dark:text-green-400">
+                  Matched employees: {results.length}
                 </div>
               )}
             </div>
           </div>
-        </div>,
-        document.body,
-      )}
-    </>
+      </section>
+
+      <section className="rounded-lg border-theme surface">
+        <button
+          type="button"
+          onClick={() => setLegendOpen((value) => !value)}
+          className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left"
+          aria-expanded={legendOpen}
+        >
+          <h4 className="text-sm font-semibold text-primary">Legend</h4>
+          <svg
+            className={`h-4 w-4 shrink-0 text-muted transition-transform ${legendOpen ? "" : "rotate-180"}`}
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={2}
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
+          </svg>
+        </button>
+
+        <div className="border-t-theme px-3 pb-3 pt-3">
+          <div className="grid grid-cols-7 gap-1">
+            {LEGEND_ITEMS.map((item) => {
+              const isNumberRating = item.key !== "M" && item.key !== "W";
+              const color = isNumberRating
+                ? RATING_COLORS[Number(item.key)]
+                : LABEL_COLORS[item.key];
+              const active = selectedLegendKey === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setSelectedLegendKey(item.key)}
+                  className="min-w-0 rounded-md p-0.5 text-center transition-all"
+                  style={{
+                    outline: active ? "2px solid #60A5FA" : "1px solid transparent",
+                    outlineOffset: active ? "2px" : "0",
+                  }}
+                  title={`Tahapan ${item.key}: ${item.label}`}
+                >
+                  <div
+                    className="flex h-8 items-center justify-center rounded-md text-sm font-bold"
+                    style={{ backgroundColor: color.bg, color: color.text }}
+                  >
+                    {item.key}
+                  </div>
+                  <div className="mt-1 truncate text-[8px] text-muted">{item.label}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {legendOpen && selectedLegend && (
+            <div
+              className="mt-4 rounded-md p-3 text-xs"
+              style={{ border: "1px solid var(--border-subtle)", background: "var(--bg-subtle)" }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold text-primary">
+                  Tahapan {selectedLegend.key}
+                  <span className="ml-2 font-medium text-muted">{selectedLegend.label}</span>
+                </div>
+              </div>
+              <dl className="mt-3 space-y-2">
+                <div>
+                  <dt className="font-semibold text-secondary">Digunakan Dalam Projek</dt>
+                  <dd className="mt-0.5 leading-relaxed text-muted">{selectedLegend.projectUse}</dd>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <dt className="font-semibold text-secondary">Pengalaman/Projek</dt>
+                    <dd className="mt-0.5 text-muted">{selectedLegend.experienceProject}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-secondary">Pengalaman/Waktu</dt>
+                    <dd className="mt-0.5 text-muted">{selectedLegend.experienceTime}</dd>
+                  </div>
+                </div>
+                <div>
+                  <dt className="font-semibold text-secondary">Keterangan</dt>
+                  <dd className="mt-0.5 leading-relaxed text-muted">{selectedLegend.description}</dd>
+                </div>
+              </dl>
+            </div>
+          )}
+          {legendOpen && !selectedLegend && (
+            <div
+              className="mt-4 rounded-md px-3 py-4 text-center text-xs text-muted"
+              style={{ border: "1px solid var(--border-subtle)", background: "var(--bg-subtle)" }}
+            >
+              Pilih salah satu tahapan untuk melihat detail.
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
   );
 }
