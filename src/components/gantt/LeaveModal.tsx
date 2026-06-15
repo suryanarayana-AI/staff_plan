@@ -105,7 +105,7 @@ export default function LeaveModal({
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        showDeleteConfirm ? setShowDeleteConfirm(false) : onClose();
+        if (showDeleteConfirm) setShowDeleteConfirm(false); else onClose();
         return;
       }
       if (e.key === "Tab" && dialogRef.current) {

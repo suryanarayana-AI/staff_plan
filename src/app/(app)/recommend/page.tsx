@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
-import type { Employee, Skill, Auftrag } from "@/types";
+import { useEffect, useState, useCallback } from "react";
+import type { Skill, Auftrag } from "@/types";
 
 // ─── Auftrag specialist → skill name mapping ─────────────
 const AUFTRAG_SKILL_MAP: Record<string, { skillName: string; minRating: number }> = {

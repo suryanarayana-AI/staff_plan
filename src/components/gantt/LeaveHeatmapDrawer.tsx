@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { format, getDaysInMonth } from "date-fns";
+import { getDaysInMonth } from "date-fns";
 import type { Employee, LeaveWithEmployee } from "@/types";
 import {
   LEAVE_COLORS, LEAVE_QUOTAS, computeLeaveUsage, FULL_WORKDAY_HOURS, leaveHours,

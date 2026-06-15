@@ -4,12 +4,11 @@ import { useEffect, useState, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { format } from "date-fns";
 import type {
-  Project, BudgetTierWithTemplates, BudgetTemplate,
+  Project, BudgetTierWithTemplates,
   ProjectSpecWithRelations, RequirementSuggestion,
 } from "@/types";
 
 type Step = 1 | 2 | 3 | 4;
-type AssignmentEntry = { requirementId: string; employeeId: string; };
 
 export default function ConfigurePage() {
   const searchParams = useSearchParams();

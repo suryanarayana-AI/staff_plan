@@ -34,7 +34,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   if (guard) return guard;
   const { id } = await params;
 
-  let body: Record<string, any>;
+  let body: Record<string, unknown>;
 
   try {
     body = await req.json();
@@ -115,7 +115,7 @@ const data: Record<string, unknown> = {};
       if (!body[f]) {
         data[f] = null;
       } else {
-        const date = new Date(body[f]);
+        const date = new Date(body[f] as string | number | Date);
 
         if (Number.isNaN(date.getTime())) {
           return NextResponse.json(

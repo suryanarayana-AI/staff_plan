@@ -6,7 +6,7 @@ import LeaveOverlay from "./LeaveOverlay";
 import type { Employee, Project, AssignmentWithRelations, GanttConfig, LeaveWithEmployee } from "@/types";
 import {
   dateToX, xToDate, getHeaderDates, isWeekend, isToday,
-  ASSIGNMENT_COLORS, BAR_HEIGHT, BAR_GAP, computeRowYOffsets, getBarGeometry,
+  ASSIGNMENT_COLORS, computeRowYOffsets, getBarGeometry,
   computeBarY,
 } from "@/lib/gantt-utils";
 import { startOfDay } from "date-fns";
