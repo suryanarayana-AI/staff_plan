@@ -87,7 +87,9 @@
   --foreground: #18181b;
   --card:       #ffffff;
   --border:     #d4d4d8;
-  --accent:     #f5a524;
+  /* Aksen brand = BIRU, seirama website staff_plan (blue-600). Amber kini
+     KHUSUS indikator semantik late/warning (dipakai via class amber-* langsung). */
+  --accent:     #2563eb;
 
   /* Token turunan — komponen auftraege (ExtractModal, SlideOver, CommandPalette,
      TableFilters, dll) memakai set token lebih kaya ini; di-derive dari palet
@@ -110,9 +112,11 @@
   --nav-hover-bg:    color-mix(in srgb, var(--foreground) 7%, var(--card));
   --nav-hover-text:  var(--foreground);
   --row-hover-bg:    color-mix(in srgb, var(--foreground) 5%, var(--card));
-  /* nav-active: amber-tinted supaya konsisten dengan aksen webapp (#f5a524) */
-  --nav-active-bg:   color-mix(in srgb, #f5a524 12%, var(--card));
-  --nav-active-text: #92400e;
+  /* nav-active: blue-tinted supaya SEIRAMA dengan aksen website staff_plan
+     (--nav-active-bg #eff6ff / --nav-active-text #1d4ed8 di :root global).
+     Aksen brand halaman ini = biru; amber kini KHUSUS indikator late/warning. */
+  --nav-active-bg:   color-mix(in srgb, #3b82f6 12%, var(--card));
+  --nav-active-text: #1d4ed8;
 
   background: var(--background);
   color: var(--foreground);
@@ -124,9 +128,10 @@
   --foreground: #e7e9ec;
   --card:       #14171c;
   --border:     #23272e;
-  /* nav-active dark: amber lebih terang supaya kontras di atas card gelap */
-  --nav-active-bg:   color-mix(in srgb, #f5a524 18%, var(--card));
-  --nav-active-text: #fbbf24;
+  /* nav-active dark: biru lebih terang supaya kontras di atas card gelap
+     (mirror :root.dark global: --nav-active-bg #1e3a5f / text #60a5fa). */
+  --nav-active-bg:   color-mix(in srgb, #3b82f6 22%, var(--card));
+  --nav-active-text: #60a5fa;
 }
 .auftraege-app .card {
   background: var(--card);
@@ -204,6 +209,10 @@
   padding: 0.75rem 1rem;
   text-align: left;
 }
+
+/* Tailwind v4 tidak lagi memberi cursor:pointer ke <button> default.
+   Kembalikan supaya semua tombol menampilkan kursor tangan (disabled tetap default). */
+button:not(:disabled) { cursor: pointer; }
 
 /* ── Electron: fix input focus lost after delete/modal close ──────────────
    Di Electron Windows, setelah operasi async (delete, save), input elements

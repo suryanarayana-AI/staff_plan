@@ -268,11 +268,11 @@ export default function DataTable<T>({
       );
     }
     return dir === "asc" ? (
-      <svg className="h-3.5 w-3.5 shrink-0" style={{ color: "#f5a524" }} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+      <svg className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--nav-active-text)" }} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
       </svg>
     ) : (
-      <svg className="h-3.5 w-3.5 shrink-0" style={{ color: "#f5a524" }} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+      <svg className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--nav-active-text)" }} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
       </svg>
     );
@@ -328,7 +328,7 @@ export default function DataTable<T>({
                       type="checkbox"
                       checked={allSelected}
                       onChange={(e) => onToggleSelectAll?.(e.target.checked)}
-                      className="cursor-pointer accent-[#f5a524]"
+                      className="cursor-pointer accent-blue-600"
                       aria-label="Select all"
                     />
                   </th>
@@ -351,7 +351,7 @@ export default function DataTable<T>({
                         background: SUPER_BG,
                         borderBottom: gs.mergeVertically ? "2px solid var(--border)" : "1px solid var(--border)",
                         borderRight: isPin ? undefined : "1px solid var(--border-subtle)",
-                        color: isSorted ? "#f5a524" : "var(--text-primary)",
+                        color: isSorted ? "var(--nav-active-text)" : "var(--text-primary)",
                         height: HEADER_H,
                         fontSize: HEADER_FONT,
                         fontWeight: 500,
@@ -386,7 +386,7 @@ export default function DataTable<T>({
                       style={{
                         background: SUB_BG,
                         borderBottom: "2px solid var(--border)",
-                        color: isSorted ? "#f5a524" : "var(--text-secondary)",
+                        color: isSorted ? "var(--nav-active-text)" : "var(--text-secondary)",
                         height: HEADER_H,
                         fontSize: HEADER_FONT,
                         fontWeight: 400,
@@ -427,7 +427,7 @@ export default function DataTable<T>({
                     type="checkbox"
                     checked={allSelected}
                     onChange={(e) => onToggleSelectAll?.(e.target.checked)}
-                    className="cursor-pointer accent-[#f5a524]"
+                    className="cursor-pointer accent-blue-600"
                     aria-label="Select all"
                   />
                 </th>
@@ -441,7 +441,7 @@ export default function DataTable<T>({
                     style={{
                       background: SUB_BG,
                       borderBottom: "2px solid var(--border)",
-                      color: isSorted ? "#f5a524" : "var(--text-muted)",
+                      color: isSorted ? "var(--nav-active-text)" : "var(--text-muted)",
                       height: HEADER_H,
                       fontSize: HEADER_FONT,
                       fontWeight: 500,
@@ -523,7 +523,7 @@ export default function DataTable<T>({
                       type="checkbox"
                       checked={isSel}
                       onChange={() => onToggleSelect?.(id)}
-                      className="cursor-pointer accent-[#f5a524]"
+                      className="cursor-pointer accent-blue-600"
                       aria-label={`Pilih ${id}`}
                     />
                   </td>

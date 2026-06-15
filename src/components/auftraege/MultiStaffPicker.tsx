@@ -125,7 +125,7 @@ export default function MultiStaffPicker({
                   "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px]",
                   isOrphan
                     ? "bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30"
-                    : "bg-[#f5a524]/25 text-[#a85a02] border border-[#f5a524]/30",
+                    : "bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30",
                 ].join(" ")}
               >
                 {name}
@@ -175,18 +175,18 @@ export default function MultiStaffPicker({
                       onClick={() => toggle(s.name)}
                       className={[
                         "w-full px-2 py-1 text-left text-xs flex items-center gap-2 transition-colors",
-                        checked ? "bg-[#f5a524]/10" : "",
+                        checked ? "bg-blue-500/10" : "",
                       ].join(" ")}
                       onMouseEnter={e => { if (!checked) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
                       onMouseLeave={e => { if (!checked) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
                     >
-                      <span className="w-3 text-[#f5a524] shrink-0">{checked ? "✓" : ""}</span>
+                      <span className="w-3 text-blue-600 dark:text-blue-400 shrink-0">{checked ? "✓" : ""}</span>
                       <span className="font-medium">{s.name}</span>
                       {s.position && (
                         <span
                           className={
                             isKoordinator(s.position)
-                              ? "text-[#f5a524] font-medium"
+                              ? "text-blue-600 dark:text-blue-400 font-medium"
                               : "opacity-50"
                           }
                         >

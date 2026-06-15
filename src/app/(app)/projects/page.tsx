@@ -350,7 +350,7 @@ export default function ProjectsPage() {
             { id: "actions", header: "Actions", align: "right", width: 140,
               cell: (p) => (
                 <span onClick={(e) => e.stopPropagation()}>
-                  <button onClick={() => handleEdit(p)} className="mr-2 text-sm text-[#f5a524] hover:brightness-110 transition-colors">Edit</button>
+                  <button onClick={() => handleEdit(p)} className="mr-2 text-sm text-blue-600 dark:text-blue-400 hover:brightness-110 transition-colors">Edit</button>
                   <button onClick={() => setDeleteTarget(p.id)} className="text-sm text-red-600 dark:text-red-400 hover:brightness-110 transition-colors">Delete</button>
                 </span>
               ) },

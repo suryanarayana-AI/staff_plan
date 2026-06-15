@@ -106,7 +106,7 @@ function MultiSelectContent({
                   type="checkbox"
                   checked={checked}
                   onChange={() => toggle(opt)}
-                  className="cursor-pointer accent-[#f5a524]"
+                  className="cursor-pointer accent-blue-600"
                 />
                 <span className={`truncate ${checked ? "font-medium" : "opacity-80"}`}>{opt}</span>
               </label>
@@ -159,13 +159,13 @@ function DocTypeContent({
           type="button"
           onClick={() => onChange(opt.value)}
           className={`w-full text-left flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
-            value === opt.value ? "font-medium text-[#f5a524]" : ""
+            value === opt.value ? "font-medium text-blue-600 dark:text-blue-400" : ""
           }`}
           style={value !== opt.value ? { color: "var(--text-secondary)" } : {}}
           onMouseEnter={e => { if (value !== opt.value) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
           onMouseLeave={e => { if (value !== opt.value) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
         >
-          {value === opt.value && <span className="text-[#f5a524]">✓</span>}
+          {value === opt.value && <span className="text-blue-600 dark:text-blue-400">✓</span>}
           <span className={value === opt.value ? "" : "ml-3.5"}>{opt.label}</span>
         </button>
       ))}
@@ -289,7 +289,7 @@ export default function TableFilters({
         ref={refAttr}
         type="button"
         onClick={onOpen}
-        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-full bg-[#f5a524]/15 border border-[#f5a524]/40 text-[#a06b00] hover:bg-[#f5a524]/25 transition-colors"
+        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-full bg-blue-500/10 border border-blue-500/40 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 transition-colors"
       >
         <span className="opacity-70">{label}:</span>
         <span className="font-medium max-w-[120px] truncate">{valueText}</span>
@@ -381,7 +381,7 @@ export default function TableFilters({
           ref={addRef}
           type="button"
           onClick={() => setActive(active === "add" ? null : "add")}
-          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-full border border-dashed opacity-60 hover:opacity-100 hover:border-[#f5a524]/60 transition-all"
+          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-full border border-dashed opacity-60 hover:opacity-100 hover:border-blue-500/60 transition-all"
           style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
         >
           <span>+</span>

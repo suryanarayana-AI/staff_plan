@@ -226,7 +226,7 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
                 className={`rounded-lg border-2 border-dashed p-4 text-center cursor-pointer transition-colors mb-4 ${
-                  dragOver ? "border-[#f5a524] bg-[#f5a524]/5" : ""
+                  dragOver ? "border-blue-500 bg-blue-500/5" : ""
                 }`}
                 style={!dragOver ? { borderColor: "var(--border)" } : undefined}
                 onMouseEnter={e => { if (!dragOver) (e.currentTarget as HTMLDivElement).style.background = "var(--nav-hover-bg)"; }}
@@ -266,7 +266,7 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
                         type="date"
                         value={toInputDate(raw)}
                         onChange={(e) => updateField(f.key, e.target.value ? new Date(e.target.value).toISOString() : null)}
-                        className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-[#f5a524]/60 focus:ring-1 focus:ring-[#f5a524]/30 font-mono"
+                        className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 font-mono"
                         style={{ background: "var(--input-bg)", color: "var(--input-text)", borderColor: conf === "low" ? "rgb(245 158 11 / 0.6)" : "var(--border)" }}
                       />
                     ) : f.type === "number" ? (
@@ -274,7 +274,7 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
                         type="number"
                         value={typeof raw === "number" ? raw : (raw ? Number(raw) : 0)}
                         onChange={(e) => updateField(f.key, Number(e.target.value))}
-                        className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-[#f5a524]/60 focus:ring-1 focus:ring-[#f5a524]/30 font-mono"
+                        className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 font-mono"
                         style={{ background: "var(--input-bg)", color: "var(--input-text)", borderColor: conf === "low" ? "rgb(245 158 11 / 0.6)" : "var(--border)" }}
                       />
                     ) : f.type === "combobox" ? (
@@ -283,7 +283,7 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
                         options={f.options ?? []}
                         onChange={(next) => updateField(f.key, next)}
                         placeholder="Pilih atau ketik…"
-                        className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-[#f5a524]/60 focus:ring-1 focus:ring-[#f5a524]/30"
+                        className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                         style={{ background: "var(--input-bg)", color: "var(--input-text)", borderColor: "var(--border)" } as React.CSSProperties}
                       />
                     ) : (
@@ -291,7 +291,7 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
                         type="text"
                         value={typeof raw === "string" ? raw : (raw ? String(raw) : "")}
                         onChange={(e) => updateField(f.key, e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-[#f5a524]/60 focus:ring-1 focus:ring-[#f5a524]/30"
+                        className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                         style={{ background: "var(--input-bg)", color: "var(--input-text)", borderColor: conf === "low" ? "rgb(245 158 11 / 0.6)" : "var(--border)" }}
                       />
                     )}
@@ -316,7 +316,7 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
             <button
               onClick={() => onSave(data)}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-[#f5a524] text-black text-sm font-medium hover:brightness-110 disabled:opacity-50 transition-all"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
             >
               {saving ? (
                 <>
