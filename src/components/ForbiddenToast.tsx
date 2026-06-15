@@ -20,7 +20,7 @@ import { useEffect, useState } from "react";
 
 type Toast = { id: number; text: string; createdAt: number };
 
-let listeners: Set<(t: Toast) => void> = new Set();
+const listeners: Set<(t: Toast) => void> = new Set();
 let nextId = 1;
 let lastMsg = "";
 let lastAt = 0;

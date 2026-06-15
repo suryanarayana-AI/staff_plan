@@ -867,7 +867,6 @@ export default function AuftraegePage() {
         return s ? <TruncTip label={s} className="text-xs" style={{ color: "var(--text-secondary)", maxWidth: (col.width ?? 100) - 24 }} /> : <span style={{ color: "var(--text-disabled)" }}>–</span>;
       } };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tableCols, activeTab, savingId, sortValueOf]);
 
   // Background + className per baris (untuk DataTable rowBackground/rowClassName).

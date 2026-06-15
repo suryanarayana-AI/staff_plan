@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import type { Auftrag } from "@/types";
 
 // CommandPalette port 100% dari webapp/web/src/components/CommandPalette.tsx.
@@ -63,7 +62,6 @@ type Props = {
 export default function CommandPalette({
   auftraege, onClose, onNavigate, onSetTab, onSelectAuftrag,
 }: Props) {
-  const router = useRouter();
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
