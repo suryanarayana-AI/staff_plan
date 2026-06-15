@@ -60,7 +60,8 @@
       "Bash(cd \"D:/PROJECT/staff_plan\")",
       "Bash(echo '=== /api/__TRACKED_VAR__ ===')",
       "Bash(curl -s -m 5 http://localhost:3000/api/__TRACKED_VAR__)",
-      "Bash(curl -s -m5 http://localhost:3000/api/skills)"
+      "Bash(curl -s -m5 http://localhost:3000/api/skills)",
+      "Bash(node -e \"const p=require\\('./package.json'\\); console.log\\('scripts:',JSON.stringify\\(p.scripts,null,1\\)\\); console.log\\('next:',p.dependencies?.next\\); console.log\\('electron?',p.dependencies?.electron||p.devDependencies?.electron||'TIDAK ADA'\\); console.log\\('next-auth?',p.dependencies?.['next-auth']||'-'\\); console.log\\('prisma?',p.devDependencies?.prisma||p.dependencies?.prisma\\)\")"
     ]
   }
 }

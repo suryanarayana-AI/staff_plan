@@ -76,6 +76,22 @@ const STATUS_LABEL: Record<string, string> = {
   SELESAI:          "Selesai",
 };
 
+// ── Shared chrome styles (seirama dengan website: rounded-md, tanpa ghost
+//    opacity, hover pakai --nav-hover-bg). ──
+// Tombol ikon ringkas (Cari, overflow ⋯, toggle Late) di satu bar header.
+// PENTING: background lewat class bg-[var(--card)] (BUKAN inline style) supaya
+// hover:bg-[var(--nav-hover-bg)] tidak ditimpa inline style → hover jalan.
+const ICON_BTN_CLS =
+  "inline-flex h-7 w-7 items-center justify-center rounded-md border bg-[var(--card)] transition-colors hover:bg-[var(--nav-hover-bg)]";
+// Tombol sekunder berlabel (Export) — tinggi h-7 agar selaras dgn primary & ikon.
+const SECONDARY_BTN_CLS =
+  "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border bg-[var(--card)] px-3 text-xs font-medium transition-colors hover:bg-[var(--nav-hover-bg)]";
+// Hanya border + warna teks (background di-handle class biar hover tidak ketimpa).
+const SECONDARY_BTN_STYLE: React.CSSProperties = {
+  borderColor: "var(--border)",
+  color: "var(--text-secondary)",
+};
+
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function fmtDate(d: string | null | undefined): string {
@@ -464,6 +480,8 @@ export default function AuftraegePage() {
   // tab di localStorage (sama pola dengan webapp TableViewControls).
   const [hiddenCols,         setHiddenCols]         = useState<Set<string>>(new Set());
   const [colMenuOpen,        setColMenuOpen]        = useState(false);
+  // Dropdown split-button "buat data" (Extract PDF utama + Input manual).
+  const [createMenuOpen,     setCreateMenuOpen]     = useState(false);
 
 
   const selectedAuftrag = useMemo(
@@ -691,7 +709,7 @@ export default function AuftraegePage() {
                     rel="noreferrer"
                     title="Auftrag PDF"
                     onClick={(e) => e.stopPropagation()}
-                    className="hover:text-[#f5a524]"
+                    className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                     style={{ color: "var(--text-disabled)" }}
                   >
                     <PdfIcon />
@@ -863,8 +881,8 @@ export default function AuftraegePage() {
     return "var(--bg-elevated)";
   }, [focusedId, selectedId]);
   const rowClassNameFn = useCallback((a: Auftrag): string => {
-    // focused: brightness-85 (lebih gelap dari hover brightness-95), tanpa border kuning
-    // selected: brightness-90 + border kiri amber sebagai penanda
+    // focused: brightness-85 (lebih gelap dari hover brightness-95), tanpa border warna
+    // selected: brightness-90 + border kiri BIRU (aksen seleksi seirama website)
     const dim = a.id === focusedId
       ? "brightness-85"
       : a.id === selectedId
@@ -873,7 +891,7 @@ export default function AuftraegePage() {
     const border = a.id === focusedId
       ? "border-l-[3px] border-l-[var(--text-primary)]/60"
       : a.id === selectedId
-      ? "border-l-[3px] border-l-[#f5a524]"
+      ? "border-l-[3px] border-l-blue-500"
       : isOvertime(a) ? "border-l-[3px] border-l-red-500"
       : isProjectInfoDeadlineDueOrLate(a) ? "border-l-[3px] border-l-red-400"
       : isPiLate(a) ? "border-l-[3px] border-l-amber-300"
@@ -1401,11 +1419,29 @@ export default function AuftraegePage() {
 
   // ── Render ───────────────────────────────────────────────────────────────────
   if (loading) return (
-    <div className="p-6">
-      <h1 className="mb-6 text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Auftraege</h1>
-      <div className="space-y-2">
-        {[...Array(10)].map((_, i) => (
-          <div key={i} className="h-12 animate-pulse rounded-lg" style={{ background: "var(--bg-subtle)", animationDelay: `${i*50}ms` }} />
+    <div className="auftraege-app flex h-full flex-col">
+      {/* Topbar skeleton — tinggi & layout sama dengan topbar asli */}
+      <div
+        className="flex items-center gap-3 border-b px-4 py-2"
+        style={{ background: "var(--bg-sidebar)", borderColor: "var(--border)" }}
+      >
+        <div className="flex items-center gap-1">
+          {[...Array(6)].map((_, i) => (
+            <div key={i} className="h-7 w-20 animate-pulse rounded-md" style={{ background: "var(--bg-muted)", animationDelay: `${i*40}ms` }} />
+          ))}
+        </div>
+        {/* SATU bar: tool ikon ringkas (Cari, ⋯) + tombol primary di kanan */}
+        <div className="ml-auto flex items-center gap-1.5">
+          {[...Array(3)].map((_, i) => (
+            <div key={i} className="h-7 w-7 animate-pulse rounded-md" style={{ background: "var(--bg-muted)", animationDelay: `${i*50}ms` }} />
+          ))}
+          <div className="h-7 w-28 animate-pulse rounded-md" style={{ background: "var(--bg-muted)" }} />
+        </div>
+      </div>
+      {/* Table skeleton — full-bleed (tanpa card, menyatu ke tepi) */}
+      <div className="min-h-0 flex-1 space-y-px overflow-hidden p-2">
+        {[...Array(14)].map((_, i) => (
+          <div key={i} className="h-9 animate-pulse rounded" style={{ background: "var(--bg-subtle)", animationDelay: `${i*40}ms` }} />
         ))}
       </div>
     </div>
@@ -1427,12 +1463,14 @@ export default function AuftraegePage() {
   return (
     <div className="auftraege-app flex h-full flex-col">
 
-      {/* ── Sticky Topbar (gaya webapp AppShell) ──
-          Sheet tabs + search + view toggle + actions.
-          Bg pakai --bg-sidebar (= card) supaya tidak hitam pekat di dark mode,
-          konsisten dengan tab-bar halaman SPECIALIST LIST. */}
+      {/* ── Sticky Topbar — SATU BAR ──
+          Kiri: sheet tabs (status). Kanan (ringkas): Cari, Filter, Hanya Late,
+          count, menu overflow "⋯" (Extract, Export, Undo/Redo, Kepadatan,
+          Kolom), dan tombol primary "Input Project". Tidak ada baris toolbar
+          terpisah → tabel mendapat ruang vertikal penuh = fokus utama.
+          Bg pakai --bg-sidebar (= card) supaya tidak hitam pekat di dark mode. */}
       <header
-        className="sticky top-0 z-20 flex items-center gap-3 border-b px-4 py-2"
+        className="sticky top-0 z-30 flex items-center gap-3 border-b px-4 py-2"
         style={{ background: "var(--bg-sidebar)", borderColor: "var(--border)" }}
       >
         {/* Sheet tabs — desain disamakan dengan tab group halaman SPECIALIST
@@ -1467,63 +1505,217 @@ export default function AuftraegePage() {
           })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2 shrink-0">
-          {/* Search trigger — visual hint Ctrl+K */}
+        {/* Hitungan hasil + info seleksi — di kiri (dekat tab/konten), terpisah
+            dari grup aksi di kanan supaya urutan aksi tetap rapi. */}
+        <span className="tabular-nums whitespace-nowrap text-xs" style={{ color: "var(--text-muted)" }}>
+          {selectedIds.size > 0 && (
+            <>
+              <button
+                onClick={() => setSelectedIds(new Set())}
+                className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                title="Batal pilih semua — klik kanan baris untuk aksi"
+              >
+                {selectedIds.size} dipilih
+              </button>
+              <span className="opacity-50 mx-1">·</span>
+            </>
+          )}
+          {filtered.length}/{counts[activeTab] || 0}
+        </span>
+
+        {/* Right cluster — grup aksi: urutan Cari → Filter → Peringatan(Late) →
+            Export → ⋯ → tombol buat-data. Ikon ringkas; tabel tetap fokus. */}
+        <div className="ml-auto flex items-center gap-1.5 shrink-0 text-xs">
+          {/* Cari (Ctrl+K) — icon-only */}
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
             title="Cari project / aksi (Ctrl+K)"
-            className="inline-flex items-center gap-2 rounded border px-2.5 py-1 text-xs opacity-70 hover:opacity-100 transition-all"
-            style={{ background: "var(--card)", borderColor: "var(--border)" }}
+            className={ICON_BTN_CLS}
+            style={SECONDARY_BTN_STYLE}
           >
-            <span aria-hidden>🔍</span>
-            <span className="opacity-60">Cari…</span>
-            <kbd
-              className="rounded border px-1 py-0.5 text-[10px] font-mono"
-              style={{ background: "var(--background)", borderColor: "var(--border)" }}
-            >
-              Ctrl+K
-            </kbd>
+            <SearchIcon />
           </button>
-          <UndoRedoButtons />
-          {/* Unified Extract PDF — 1 tombol, multi-file + docType per file */}
-          <button onClick={() => setExtractOpen(true)}
-            title="Extract PDF (Auftrag / Project Info, multi-file)"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1 text-xs font-medium opacity-70 hover:opacity-100 transition-all"
-            style={{ background: "var(--card)", borderColor: "var(--border)" }}
+          {/* Filter (pill/dropdown ringkas) */}
+          <TableFilters
+            filters={filters}
+            onChange={setFilters}
+            bereichsOptions={allBereichs}
+            formatOptions={allFormats}
+            coordinatorOptions={allCoordinators}
+          />
+          {/* Hanya Late — toggle ringkas (dot merah saat aktif) */}
+          <button
+            onClick={() => setShowLateOnly((v) => !v)}
+            title="Tampilkan hanya yang overdue / telat / overtime"
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors ${
+              showLateOnly ? "border-red-500/50 bg-red-500/15" : "bg-[var(--card)] hover:bg-[var(--nav-hover-bg)]"
+            }`}
+            style={showLateOnly ? undefined : SECONDARY_BTN_STYLE}
           >
-            <UploadIcon />Extract PDF
+            <span className={`h-2 w-2 rounded-full ${showLateOnly ? "bg-red-500" : "bg-[var(--text-muted)] opacity-50"}`} />
           </button>
-          {(activeTab === "AUFTRAG" || activeTab === "PROJECT_INFO") && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedId(null);
-                setManualInputStatus(activeTab === "PROJECT_INFO" ? "PROJECT_INFO" : "AUFTRAG");
-                setManualInputOpen(true);
-              }}
-              title="Input project manual"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1 text-xs font-medium opacity-80 hover:opacity-100 transition-all"
-              style={{ background: "var(--card)", borderColor: "var(--border)", color: "var(--text-primary)" }}
-            >
-              <span aria-hidden>+</span> Input Project
-            </button>
-          )}
+          {/* Export — aksi output, berdiri sendiri (sekunder) */}
           <button
             onClick={handleExportCSV}
             title="Export ke Excel (.xlsx)"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded bg-emerald-700/90 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-600 transition-colors"
+            className={SECONDARY_BTN_CLS}
+            style={SECONDARY_BTN_STYLE}
           >
-            <span aria-hidden>⬇</span> Export
+            <DownloadIcon /> Export
           </button>
+          {/* Overflow "⋯" — Undo/Redo, Kepadatan, Kolom (yang lebih jarang) */}
+          <div className="relative">
+            <button
+              onClick={() => setColMenuOpen((v) => !v)}
+              title="Lainnya — Undo/Redo, kepadatan, kolom"
+              className={`${ICON_BTN_CLS} relative`}
+              style={SECONDARY_BTN_STYLE}
+            >
+              <DotsIcon />
+              {hiddenCols.size > 0 && (
+                <span className="absolute -right-1 -top-1 rounded-full bg-blue-600 px-1 text-[9px] font-bold text-white">{hiddenCols.size}</span>
+              )}
+            </button>
+            {colMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setColMenuOpen(false)} />
+                <div
+                  className="absolute right-0 top-full z-40 mt-1 min-w-[240px] rounded-lg p-1.5 shadow-lg"
+                  style={{ background: "var(--card)", border: "1px solid var(--border)" }}
+                >
+                  {/* Undo / Redo */}
+                  <div className="px-2 py-1 text-[10px] uppercase tracking-wider opacity-50">Riwayat</div>
+                  <div className="px-1 pb-0.5"><UndoRedoButtons /></div>
+                  <div className="my-1 border-t" style={{ borderColor: "var(--border)" }} />
+                  {/* Kepadatan baris */}
+                  <div className="px-2 py-1 text-[10px] uppercase tracking-wider opacity-50">Kepadatan</div>
+                  <div className="mb-1 flex gap-1 px-2">
+                    {([["compact", "Padat"], ["comfortable", "Sedang"], ["spacious", "Lega"]] as const).map(([val, lbl]) => (
+                      <button
+                        key={val}
+                        onClick={() => setDensity(val)}
+                        className="flex-1 rounded px-2 py-1 text-[11px] transition-colors"
+                        style={density === val
+                          ? { background: "var(--nav-active-bg)", color: "var(--nav-active-text)" }
+                          : { color: "var(--text-secondary)" }}
+                        onMouseEnter={(e) => { if (density !== val) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+                        onMouseLeave={(e) => { if (density !== val) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="my-1 border-t" style={{ borderColor: "var(--border)" }} />
+                  {/* Tampilkan/sembunyikan kolom (kecuali sticky NO + NAMA) */}
+                  <div className="px-2 py-1 text-[10px] uppercase tracking-wider opacity-50">Tampilkan kolom</div>
+                  <div className="max-h-52 overflow-y-auto">
+                    {columnsForStatus(activeTab).map((c) => {
+                      const key = String(c.key);
+                      const locked = STICKY_KEYS.has(key);
+                      const visible = !hiddenCols.has(key);
+                      const labelText = c.label || c.group || key;
+                      return (
+                        <label
+                          key={key}
+                          className={`flex items-center gap-2 rounded px-2 py-1 text-xs transition-colors ${
+                            locked ? "opacity-40 cursor-not-allowed" : "cursor-pointer hover:bg-[var(--nav-hover-bg)]"
+                          }`}
+                        >
+                          <input type="checkbox" checked={visible} disabled={locked} onChange={() => toggleCol(key)} className="cursor-pointer accent-blue-600" />
+                          <span className={visible ? "" : "opacity-50"}>{labelText}</span>
+                          {locked
+                            ? <span className="ml-auto text-[9px] opacity-50">wajib</span>
+                            : <span className="ml-auto text-[9px] opacity-40">{c.group}</span>}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {hiddenCols.size > 0 && (
+                    <>
+                      <div className="my-1 border-t" style={{ borderColor: "var(--border)" }} />
+                      <button
+                        onClick={() => setHiddenCols(new Set())}
+                        className="w-full rounded px-2 py-1 text-left text-xs text-blue-600 dark:text-blue-400 hover:bg-[var(--nav-hover-bg)] transition-colors"
+                      >
+                        Reset (tampilkan semua)
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+          {/* Primary — "Buat data": split button. Klik badan = Extract PDF
+              (aksi utama, paling sering). Caret ▾ = pilihan input (Extract dari
+              PDF + Input project manual). Input manual hanya relevan di tab
+              AUFTRAG / PROJECT_INFO → di tab lain tampil tombol Extract polos. */}
+          {(activeTab === "AUFTRAG" || activeTab === "PROJECT_INFO") ? (
+            <div className="relative inline-flex">
+              <button
+                type="button"
+                onClick={() => setExtractOpen(true)}
+                title="Extract PDF (Auftrag / Project Info, multi-file)"
+                className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-l-md bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+              >
+                <UploadIcon /> Extract PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateMenuOpen((v) => !v)}
+                title="Pilihan input data"
+                aria-label="Pilihan input data"
+                className="inline-flex h-7 items-center justify-center rounded-r-md border-l border-blue-500/50 bg-blue-600 px-1.5 text-white hover:bg-blue-700 transition-colors"
+              >
+                <ChevronDownIcon />
+              </button>
+              {createMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setCreateMenuOpen(false)} />
+                  <div
+                    className="absolute right-0 top-full z-40 mt-1 min-w-[210px] rounded-lg p-1 shadow-lg"
+                    style={{ background: "var(--card)", border: "1px solid var(--border)" }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => { setExtractOpen(true); setCreateMenuOpen(false); }}
+                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-xs text-left transition-colors hover:bg-[var(--nav-hover-bg)]"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      <UploadIcon /> Extract dari PDF
+                      <span className="ml-auto rounded bg-blue-500/15 px-1 text-[9px] font-bold uppercase text-blue-700 dark:text-blue-300">utama</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(null);
+                        setManualInputStatus(activeTab === "PROJECT_INFO" ? "PROJECT_INFO" : "AUFTRAG");
+                        setManualInputOpen(true);
+                        setCreateMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-xs text-left transition-colors hover:bg-[var(--nav-hover-bg)]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <PlusIcon /> Input project manual
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setExtractOpen(true)}
+              title="Extract PDF (Auftrag / Project Info, multi-file)"
+              className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+            >
+              <UploadIcon /> Extract PDF
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Content area with padding */}
-      <div className="flex flex-1 flex-col min-h-0 px-4 py-3">
-
-
-      {/* ── Banners ── */}
+      {/* ── Banners (fixed, bottom-right) ── */}
       {error && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-lg border border-red-500/30 bg-red-50 dark:bg-red-950/80 px-4 py-2.5 text-sm text-red-700 dark:text-red-300 shadow-lg max-w-sm animate-slide-in-right">
           <span className="flex-1">{error}</span>
@@ -1542,146 +1734,22 @@ export default function AuftraegePage() {
 
       {/* (Tabs lama dihapus — pindah ke sticky topbar atas sebagai pill) */}
 
-      {/* ── Filters (webapp TableFilters pill-based pattern) ── */}
-      <div className="mb-2 flex flex-wrap items-center gap-2 shrink-0 text-xs">
-        <TableFilters
-          filters={filters}
-          onChange={setFilters}
-          bereichsOptions={allBereichs}
-          formatOptions={allFormats}
-          coordinatorOptions={allCoordinators}
-        />
-        {/* Toggle "Hanya Late" — filter hanya tampilkan yang overdue/telat */}
-        <button
-          onClick={() => setShowLateOnly((v) => !v)}
-          title="Tampilkan hanya yang overdue / telat / overtime"
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium transition-colors ${
-            showLateOnly
-              ? "border-red-500/50 bg-red-500/15 text-red-700"
-              : "border-[var(--border)] hover:bg-[var(--nav-hover-bg)] opacity-70 hover:opacity-100"
-          }`}
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${showLateOnly ? "bg-red-500" : "opacity-40 bg-current"}`} />
-          Hanya Late
-        </button>
-        <span className="ml-auto text-sm" style={{ color: "var(--text-muted)" }}>
-          {selectedIds.size > 0 && (
-            <>
-              <button
-                onClick={() => setSelectedIds(new Set())}
-                className="text-[#f5a524] hover:underline font-medium"
-                title="Batal pilih semua"
-              >
-                {selectedIds.size} dipilih
-              </button>
-              <span className="opacity-50 mx-1.5">·</span>
-              <span className="opacity-50">klik kanan baris untuk aksi</span>
-              <span className="opacity-50 mx-1.5">·</span>
-            </>
-          )}
-          {filtered.length} / {counts[activeTab] || 0}
-        </span>
-        {/* Column visibility menu */}
-        {/* Density toggle — compact → comfortable → spacious (siklus, webapp) */}
-        <button
-          onClick={() => setDensity((d) => d === "compact" ? "comfortable" : d === "comfortable" ? "spacious" : "compact")}
-          title={`Density: ${density === "compact" ? "Compact" : density === "comfortable" ? "Comfortable" : "Spacious"} (klik → ganti)`}
-          className="flex items-center gap-1 rounded border px-2 py-1 text-xs opacity-70 hover:opacity-100 transition-all capitalize"
-          style={{ background: "var(--card)", borderColor: "var(--border)" }}
-        >
-          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-            {density === "compact"
-              ? <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 5.25h16.5M3.75 9h16.5m-16.5 3.75h16.5m-16.5 3.75h16.5M3.75 20.25h16.5" />
-              : density === "comfortable"
-                ? <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-                : <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 7.5h16.5m-16.5 9h16.5" />}
-          </svg>
-          {density}
-        </button>
-        <div className="relative">
-          <button
-            onClick={() => setColMenuOpen((v) => !v)}
-            title="Tampilkan/sembunyikan kolom"
-            className="flex items-center gap-1 rounded border px-2 py-1 text-xs opacity-70 hover:opacity-100 transition-all"
-            style={{ background: "var(--card)", borderColor: "var(--border)" }}
-          >
-            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-            </svg>
-            Kolom
-            {hiddenCols.size > 0 && (
-              <span className="rounded-full bg-amber-500/20 px-1.5 py-px text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                {hiddenCols.size}
-              </span>
-            )}
-          </button>
-          {colMenuOpen && (
-            <>
-              <div className="fixed inset-0 z-30" onClick={() => setColMenuOpen(false)} />
-              <div
-                className="absolute right-0 top-full z-40 mt-1 min-w-[200px] rounded-lg p-1.5 shadow-lg"
-                style={{ background: "var(--card)", border: "1px solid var(--border)" }}
-              >
-                <div className="px-2 py-1 text-[10px] uppercase tracking-wider opacity-50">
-                  Tampilkan kolom
-                </div>
-                {/* Semua kolom (kecuali sticky NO + NAMA yang wajib) bisa
-                    di-toggle — derive dari config kolom per tab, sama dengan
-                    webapp TableViewControls (bukan subset 7 hardcoded). */}
-                <div className="max-h-72 overflow-y-auto">
-                  {columnsForStatus(activeTab).map((c) => {
-                    const key = String(c.key);
-                    const locked = STICKY_KEYS.has(key); // auftragNr + projektname = wajib
-                    const visible = !hiddenCols.has(key);
-                    const labelText = c.label || c.group || key;
-                    return (
-                      <label
-                        key={key}
-                        className={`flex items-center gap-2 rounded px-2 py-1 text-xs transition-colors ${
-                          locked ? "opacity-40 cursor-not-allowed" : "cursor-pointer hover:bg-[var(--nav-hover-bg)]"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={visible}
-                          disabled={locked}
-                          onChange={() => toggleCol(key)}
-                          className="cursor-pointer accent-[#f5a524]"
-                        />
-                        <span className={visible ? "" : "opacity-50"}>{labelText}</span>
-                        {locked
-                          ? <span className="ml-auto text-[9px] opacity-50">wajib</span>
-                          : <span className="ml-auto text-[9px] opacity-40">{c.group}</span>}
-                      </label>
-                    );
-                  })}
-                </div>
-                {hiddenCols.size > 0 && (
-                  <>
-                    <div className="my-1 border-t" style={{ borderColor: "var(--border)" }} />
-                    <button
-                      onClick={() => setHiddenCols(new Set())}
-                      className="w-full rounded px-2 py-1 text-left text-xs text-[#f5a524] hover:bg-[var(--nav-hover-bg)] transition-colors"
-                    >
-                      Reset (tampilkan semua)
-                    </button>
-                  </>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+      {/* (Filter strip terpisah dihapus — semua tool kini di SATU bar header:
+          Cari, Filter, Hanya Late, count, dan menu overflow "⋯" berisi Extract/
+          Export/Undo-Redo/Kepadatan/Kolom. Tabel jadi fokus, ruang vertikal
+          maksimal.) */}
 
       {/* (Bulk action toolbar dihapus — match webapp pattern:
           bulk operations dilakukan via right-click context menu yang sudah
           handle multi-row selection. User select rows dengan checkbox lalu
           right-click untuk Pindahkan/Copy/Hapus.) */}
 
-      {/* ── Compact Table — webapp card style ──
-          Pakai border-separate + border-spacing-0 supaya per-cell border bisa
-          render dengan benar (border-collapse buggy dengan rowSpan + sticky). */}
-      <div className="card min-h-0 flex-1 overflow-hidden">
+      {/* ── Tabel — full-bleed (menyatu ke tepi, gaya halaman Planning) ──
+          Tanpa .card: tidak ada bingkai melayang / sudut bulat. Pemisah datang
+          dari border-b filter-strip di atas + grid antar-sel; tabel mengisi
+          lebar & tinggi penuh → view lebih luas. Pakai border-separate +
+          border-spacing-0 supaya per-cell border render benar. */}
+      <div className="min-h-0 flex-1 overflow-hidden">
         <DataTable<Auftrag>
           data={sorted}
           columns={dtColumns}
@@ -1712,9 +1780,6 @@ export default function AuftraegePage() {
             </div>
           }
         />
-      </div>
-
-      {/* Tutup content padding wrapper */}
       </div>
 
       {/* ── Slide-over Detail Panel (webapp SideEditPanel pattern) ── */}
@@ -1913,6 +1978,43 @@ function UploadIcon() {
   return (
     <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
       <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+    </svg>
+  );
+}
+function SearchIcon() {
+  return (
+    <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+    </svg>
+  );
+}
+function PlusIcon() {
+  return (
+    <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+    </svg>
+  );
+}
+function DownloadIcon() {
+  return (
+    <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+    </svg>
+  );
+}
+function DotsIcon() {
+  return (
+    <svg className="h-4 w-4 shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+      <circle cx="5" cy="12" r="1.7" />
+      <circle cx="12" cy="12" r="1.7" />
+      <circle cx="19" cy="12" r="1.7" />
+    </svg>
+  );
+}
+function ChevronDownIcon() {
+  return (
+    <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
     </svg>
   );
 }

@@ -327,7 +327,7 @@ function FieldInput({
   const isLow = confidence === "low";
   const baseCls = [
     "w-full px-2.5 py-1.5 rounded-md text-sm border outline-none transition-colors",
-    "focus:border-[#f5a524]/60 focus:ring-1 focus:ring-[#f5a524]/30",
+    "focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30",
     isLow ? "border-amber-500/60 text-amber-700" : "",
   ].filter(Boolean).join(" ");
   const borderStyle: React.CSSProperties = isLow
@@ -648,9 +648,12 @@ export default function AuftragSlideOver({
             type="button"
             onClick={onClose}
             title="Tutup (Esc)"
-            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-md opacity-60 hover:opacity-100 hover:bg-[var(--card)] transition-colors text-lg"
+            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-md transition-colors hover:bg-[var(--nav-hover-bg)]"
+            style={{ color: "var(--text-muted)" }}
           >
-            ✕
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
           </button>
         </div>
 
@@ -685,7 +688,7 @@ export default function AuftragSlideOver({
                   <button
                     onClick={save}
                     disabled={pending}
-                    className="px-4 py-1.5 rounded-md bg-[#f5a524] text-black text-sm font-medium hover:brightness-110 disabled:opacity-50 transition-all"
+                    className="px-4 py-1.5 rounded-md bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors"
                   >
                     {pending ? "Menyimpan…" : "Simpan"}
                   </button>
@@ -761,7 +764,7 @@ export default function AuftragSlideOver({
                       type="button"
                       onClick={copyRowColor}
                       title="Salin hex ke clipboard"
-                      className="text-xs px-2 py-1 rounded border inline-flex items-center gap-1 transition-colors"
+                      className="text-xs px-2 py-1 rounded-md border inline-flex items-center gap-1 transition-colors"
                       style={{ background: "var(--bg-subtle)", borderColor: "var(--border)", color: "var(--text-secondary)" }}
                       onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
                       onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-subtle)"; }}

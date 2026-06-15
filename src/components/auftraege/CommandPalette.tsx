@@ -204,7 +204,9 @@ export default function CommandPalette({
         >
           {/* Search input */}
           <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
-            <span className="text-base opacity-50" aria-hidden>🔍</span>
+            <svg className="h-4 w-4 shrink-0 opacity-50" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
             <input
               ref={inputRef}
               value={query}
@@ -245,7 +247,7 @@ export default function CommandPalette({
                           onMouseEnter={() => setActiveIdx(idx)}
                           onClick={() => handleSelect(idx)}
                           className={`w-full text-left flex items-center gap-3 px-4 py-2 text-sm transition-colors ${
-                            active ? "bg-[#f5a524]/20" : "hover:bg-[var(--nav-hover-bg)]"
+                            active ? "bg-blue-500/15" : "hover:bg-[var(--nav-hover-bg)]"
                           }`}
                         >
                           <span className="w-5 text-center opacity-70" aria-hidden>{a.icon}</span>
@@ -274,7 +276,7 @@ export default function CommandPalette({
                           onMouseEnter={() => setActiveIdx(idx)}
                           onClick={() => handleSelect(idx)}
                           className={`w-full text-left flex items-center gap-3 px-4 py-2 text-sm transition-colors ${
-                            active ? "bg-[#f5a524]/20" : "hover:bg-[var(--nav-hover-bg)]"
+                            active ? "bg-blue-500/15" : "hover:bg-[var(--nav-hover-bg)]"
                           }`}
                         >
                           {/* Row color dot — visual identity per auftrag */}

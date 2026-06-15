@@ -121,13 +121,13 @@ export default function ComboboxInput({
                       inputRef.current?.blur();
                     }}
                     className={`w-full text-left px-3 py-1.5 text-xs transition-colors flex items-center gap-2 ${
-                      isSelected ? "bg-[#f5a524]/15 text-[#a06b00]" : ""
+                      isSelected ? "bg-blue-500/10 text-blue-700 dark:text-blue-300" : ""
                     }`}
                     style={!isSelected ? { color: "var(--text-secondary)" } : {}}
                     onMouseEnter={e => { if (!isSelected) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
                     onMouseLeave={e => { if (!isSelected) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
                   >
-                    <span className="w-3 text-[#f5a524] shrink-0">
+                    <span className="w-3 text-blue-600 dark:text-blue-400 shrink-0">
                       {isSelected ? "✓" : ""}
                     </span>
                     <span className="flex-1">{opt}</span>

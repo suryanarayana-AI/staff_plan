@@ -816,11 +816,14 @@ export default function ExtractModal({
               <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Upload banyak PDF — pilih tipe (Auftrag / Project Info) per file</p>
             </div>
             <button onClick={handleClose}
-              className="text-sm transition-colors"
+              title="Tutup"
+              className="shrink-0 flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-[var(--nav-hover-bg)]"
               style={{ color: "var(--text-muted)" }}
-              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
-            >✕</button>
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
 
           {/* Body */}
@@ -831,9 +834,11 @@ export default function ExtractModal({
               onDragLeave={() => setDragOver(false)}
               onDrop={(e: DragEvent) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); }}
               onClick={() => fileRef.current?.click()}
-              className={`cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors ${dragOver ? "border-[#f5a524] bg-[#f5a524]/5" : "border-[var(--border)]"}`}
+              className={`cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors ${dragOver ? "border-blue-500 bg-blue-500/5" : "border-[var(--border)]"}`}
             >
-              <div className="text-3xl opacity-40" aria-hidden>📄</div>
+              <svg className="mx-auto h-8 w-8 opacity-40" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15M9 12l3 3m0 0l3-3m-3 3V2.25" />
+              </svg>
               <div className="text-sm mt-1">Tarik & lepas PDF di sini, atau klik untuk pilih</div>
               <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>Bisa banyak file sekaligus</div>
               <input ref={fileRef} type="file" accept=".pdf" multiple className="hidden"
@@ -1190,7 +1195,7 @@ export default function ExtractModal({
               <button
                 onClick={() => void saveAll()}
                 disabled={saving || doneEntries.length === 0 || parsingCount > 0}
-                className="px-4 py-1.5 rounded-md bg-[#f5a524] text-black text-sm font-medium disabled:opacity-40">
+                className="px-4 py-1.5 rounded-md bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-40 transition-colors">
                 {saving ? "Menyimpan…" : `Simpan ${doneEntries.length || ""}`}
               </button>
             </div>
