@@ -2,16 +2,9 @@
 
 import { useEffect, useState, useCallback } from "react";
 import type { Skill, Auftrag } from "@/types";
-
-// ─── Auftrag specialist → skill name mapping ─────────────
-const AUFTRAG_SKILL_MAP: Record<string, { skillName: string; minRating: number }> = {
-  specialistAtap:    { skillName: "Dach", minRating: 3 },
-  specialistFenster: { skillName: "Fenster", minRating: 3 },
-  specialistUmgebung:{ skillName: "3D Terrain / Umgebung", minRating: 3 },
-  specialistTangga:  { skillName: "Treppe", minRating: 3 },
-  specialistStahl:   { skillName: "Stahlkonstruktion", minRating: 3 },
-  specialistPipa:    { skillName: "Leitungen", minRating: 3 },
-};
+// Peta specialist → skill kini di lib bersama (server-safe) + sudah termasuk
+// specialistLantai → "Decken".
+import { AUFTRAG_SKILL_MAP } from "@/lib/specialistSkillMap";
 
 // Difficulty map from Auftrag
 const DIFFICULTY_MAP: Record<string, "leicht" | "mittel" | "hoch"> = {

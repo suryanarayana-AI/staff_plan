@@ -149,6 +149,52 @@ export type Auftrag = {
 export type ConfidenceLevel = "high" | "medium" | "low";
 export type AuftragConfidence = Record<string, ConfidenceLevel>;
 
+// ─── Team Staffing & Column Distribution ─────
+
+export type StaffingRole = "KOOR_UTAMA" | "KOOR_PEMBANTU" | "SPECIALIST";
+export type SpecialistType =
+  | "ATAP" | "FENSTER" | "UMGEBUNG" | "TANGGA" | "STAHL" | "PIPA" | "LANTAI" | "GENERAL";
+
+export type StaffingMember = {
+  id: string;
+  staffingId: string;
+  employeeId: string;
+  roleName: StaffingRole | string;
+  specialistType: SpecialistType | "";
+  allocatedColumns: number;
+  isCoordinator: boolean;
+  order: number;
+  employee?: Employee;
+};
+
+export type ProjectStaffing = {
+  id: string;
+  auftragId: string;
+  anchorDate: string | null;
+  collumBudget: number;
+  status: string; // DRAFT | APPLIED
+  members: StaffingMember[];
+};
+
+/** Hasil engine (resolveCollisions) yang dikirim ke UI sebagai proposal. */
+export type StaffingProposal = {
+  delta: number;
+  unresolvedColumns: number;
+  spills: { fromMemberId: string; toMemberId: string; columns: number }[];
+  addedMembers: { employeeId: string; specialistType: SpecialistType; columns: number }[];
+  placements: {
+    memberId: string;
+    employeeId: string;
+    allocatedColumns: number;
+    placedColumns: number;
+    start: string | null;
+    end: string | null;
+    isCoordinator: boolean;
+    coordinatorMarkDate: string | null;
+  }[];
+  warnings: string[];
+};
+
 // ─── Specifications ──────────────────────────
 
 export type Skill = {

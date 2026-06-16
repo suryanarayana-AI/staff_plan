@@ -1,0 +1,45 @@
+Cara Manual :
+- Setelah admin mendapatkan tanggal To Bali, Send, To Customer. Serta data : Hours, Collum, dari Extract Project Info
+- admin membuat mapping box gantt bar ke schedule planning (Mitarbeiterplannung) dengan mengambil start/ujung batasan box gantt bar berdasarkan tanggal Send , kemudian rentang pengisiannya nanti lanjut ke kiri dengan mempertimbangkan porsi berdasarkan Collum
+- Admin menentukan Koordinator project , dimana start box gantt bar nya muncul pada bagian koor yang dipilih (nama paling depan), sebagai orang yang bertanggung jawab mengumpulkan project, ditandai x untuk menyatakan koor kumpul project sesuai tanggal Send
+- Kemudian admin menentukan Draft komposisi team project : berdasarkan ketersediaan staff pada schedule (tidak ada project), dan skill nya diperlukan pada project ini
+- Nanti untuk pembagian komposisi rentang collum nya akan di distribusikan ke team project, dimana 1 coloumn itu 1 hari, jumlah coloumn yang terplanning boleh kurang dari Colloumn yang dihasilkan dari perhitungan Hours dibagi 8, jika lebih maka diberikan keterangan + ... / begitupun jika kurang diberikan keterangan - ...
+
+Contoh kasus :
+Terdapat Project dengan budget Hours sebesar 360 hr, dan Collum = 45
+misalnya admin sudah menentukan komposisi team terdiri dari :
+1 koor utama
+1 koor pembantu
+1 anggota ahli atap
+1 anggota ahli jendela/pintu/general
+1 anggota ahli tangga
+1 anggota ahli pipa
+
+misalkan pembagian colloum sudah didistribusikan ke semua orang dalam tim
+contoh :
+1 koor utama = 9 colloum
+1 koor pembantu = 9 colloum
+1 anggota ahli atap = 8 colloum
+1 anggota ahli jendela/pintu/general = 8 colloum
+1 anggota ahli tangga = 6 colloum
+1 anggota ahli pipa = 5 colloum
+
+itu jika normal, akan tetapi dilapangan bisa saja terjadi bentrok  misalnya :
+pada 1 anggota ahli tangga = 6 colloum , jika di 6 colloum tersebut sudah ada project maka akan terjadi tabrakan, dan admin antara harus memberikan potongan colloum dari tabrakan tersebut ke anggota tim lain, yg masih kosong, atau jika memungkinkan bisa tambah anggota baru lagi, 
+contoh :
+
+1 koor utama = 9 colloum
+1 koor pembantu = 9 colloum
+1 anggota ahli atap = 8 colloum
+1 anggota ahli jendela/pintu/general = 8 colloum
+1 anggota ahli tangga = 4 colloum    # tabrakan di sebelumnya / sesudahnya 
+1 anggota ahli pipa = 7 colloum      # tambah di anggota lain
+
+atau 
+1 koor utama = 9 colloum
+1 koor pembantu = 9 colloum
+1 anggota ahli atap = 8 colloum
+1 anggota ahli jendela/pintu/general = 8 colloum
+1 anggota ahli tangga = 4 colloum
+1 anggota ahli pipa = 5 colloum
+1 anggota general = 2 collum
