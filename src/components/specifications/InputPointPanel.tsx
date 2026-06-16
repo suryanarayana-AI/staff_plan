@@ -42,6 +42,22 @@ function displayPoint(rating: number, label: string) {
   return label || (rating > 0 ? String(rating) : "-");
 }
 
+function darkenHeaderColor(hex: string, amount = 0.68) {
+  const clean = hex.replace("#", "");
+  const value = Number.parseInt(clean.length === 3
+    ? clean.split("").map((char) => char + char).join("")
+    : clean, 16);
+  if (!Number.isFinite(value)) return hex;
+
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  const dark = { r: 17, g: 24, b: 39 };
+  const mix = (channel: number, target: number) => Math.round(channel + (target - channel) * amount);
+
+  return `rgb(${mix(r, dark.r)}, ${mix(g, dark.g)}, ${mix(b, dark.b)})`;
+}
+
 export default function InputPointPanel({
   groups,
   employees,
@@ -96,8 +112,7 @@ export default function InputPointPanel({
     const names = employees
       .filter((employee) => selectedEmployeeIds.includes(employee.id))
       .map((employee) => employee.name);
-    if (names.length <= 2) return names.join(", ");
-    return `${names.slice(0, 2).join(", ")} +${names.length - 2} staff`;
+    return names.join(", ");
   }, [employees, selectedEmployeeIds]);
 
   const previewRows = useMemo(() => {
@@ -115,6 +130,7 @@ export default function InputPointPanel({
   }, [dirty, employees, ratings, selectedColumn, selectedEmployeeIds, selectedPoint, selectedSkill, skillIdMap]);
 
   const canSave = Boolean(selectedGroup && selectedSkillId && selectedEmployeeIds.length > 0 && selectedPoint);
+  const previewGridBorder = "rgba(148, 163, 184, 0.36)";
 
   function resetChildSelection(nextGroupName: string) {
     setSelectedGroupName(nextGroupName);
@@ -134,7 +150,11 @@ export default function InputPointPanel({
   }
 
   function toggleEmployee(employeeId: string) {
-    setSelectedEmployeeIds([employeeId]);
+    setSelectedEmployeeIds((prev) => (
+      prev.includes(employeeId)
+        ? prev.filter((id) => id !== employeeId)
+        : [...prev, employeeId]
+    ));
     setStaffDropdownOpen(false);
     setStaffQuery("");
     setError("");
@@ -165,10 +185,10 @@ export default function InputPointPanel({
   }
 
   return (
-    <div className="grid h-full min-h-0 gap-3 p-4 lg:grid-cols-[1.1fr_1fr]">
+    <div className="grid h-full min-h-0 gap-3 p-4 lg:grid-cols-[0.9fr_1.1fr]">
       <div className="flex min-h-0 flex-col gap-2">
       <section className="rounded-lg border-theme surface">
-        <div className="space-y-3 px-3 py-3">
+        <div className="space-y-2.5 px-3 py-3">
           <label className="block text-xs font-medium text-secondary" htmlFor="input-point-category">
             Specialist Category
           </label>
@@ -243,7 +263,8 @@ export default function InputPointPanel({
                 setStaffQuery(event.target.value);
               }}
               placeholder="Pilih / cari staff"
-              className="min-w-0 flex-1 rounded-l-md border-0 bg-transparent px-3 py-2 text-sm focus:outline-none"
+              className="min-w-0 flex-1 rounded-l-md border-0 bg-transparent px-3 py-2 text-sm font-medium focus:outline-none"
+              title={selectedEmployeeIds.length > 0 ? selectedEmployeeSummary : undefined}
               style={{
                 color: staffDropdownOpen || selectedEmployeeIds.length > 0 ? "var(--input-text)" : "var(--text-muted)",
               }}
@@ -289,7 +310,7 @@ export default function InputPointPanel({
                       style={{ border: "1px solid var(--border-subtle)", background: selected ? "var(--nav-active-bg)" : "var(--bg-subtle)" }}
                     >
                       <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
-                        style={{ background: selected ? "#2563eb" : "var(--bg-muted)", color: selected ? "#fff" : "var(--text-muted)" }}
+                        style={{ background: "#2563eb", color: "#fff" }}
                       >
                         {selected ? "✓" : employee.name.slice(0, 1).toUpperCase()}
                       </span>
@@ -330,7 +351,7 @@ export default function InputPointPanel({
             <option value="">Pilih point</option>
             {POINT_VALUES.map((point) => (
               <option key={point} value={point}>
-                {point === "M" ? "M - Master" : point === "W" ? "W - Watcher" : point}
+                {point === "M" ? "M" : point === "W" ? "W" : point}
               </option>
             ))}
           </select>
@@ -357,22 +378,80 @@ export default function InputPointPanel({
           </div>
           <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-1">
             {previewRows.length > 0 ? (
-              <div className="space-y-1">
-                {previewRows.map((row) => (
-                  <div
-                    key={row.employee.id}
-                    className="rounded-md px-2 py-2 text-xs"
-                    style={{ border: "1px solid var(--border-subtle)", background: "var(--bg-subtle)" }}
-                  >
-                    <div className="font-semibold text-primary">{row.employee.name}</div>
-                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted">
-                      <span className="truncate">{selectedSkill?.name ?? "-"}</span>
-                      <span className="shrink-0 font-semibold text-secondary">
-                        {row.oldDisplay} -&gt; {row.newDisplay}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+              <div className="overflow-auto rounded-md" style={{ border: `1px solid ${previewGridBorder}` }}>
+                <table className="w-full min-w-[460px] border-separate border-spacing-0 text-xs">
+                  <thead>
+                    <tr>
+                      <th
+                        rowSpan={2}
+                        className="w-[38%] px-2.5 py-1.5 text-left text-[10px] font-bold uppercase"
+                        style={{ background: "var(--bg-sidebar)", borderBottom: `1px solid ${previewGridBorder}`, borderRight: `1px solid ${previewGridBorder}`, color: "var(--text-muted)" }}
+                      >
+                        Nama Staff
+                      </th>
+                      <th
+                        className="px-2.5 py-1.5 text-center text-[10px] font-extrabold"
+                        style={{
+                          backgroundColor: selectedGroup ? darkenHeaderColor(selectedGroup.headerBg, 0.66) : "var(--bg-sidebar)",
+                          borderBottom: `1px solid ${previewGridBorder}`,
+                          borderLeft: `1px solid ${previewGridBorder}`,
+                          color: "#F8FAFC",
+                        }}
+                      >
+                        {selectedGroup ? `${selectedGroup.group}${selectedGroup.tag ? ` [${selectedGroup.tag}]` : ""}` : "Specialist Category"}
+                      </th>
+                    </tr>
+                    <tr>
+                      <th
+                        className="px-2.5 py-1.5 text-center text-[10px] font-bold"
+                        style={{
+                          backgroundColor: selectedGroup ? darkenHeaderColor(selectedGroup.subBg, 0.58) : "var(--bg-sidebar)",
+                          borderBottom: `1px solid ${previewGridBorder}`,
+                          borderLeft: `1px solid ${previewGridBorder}`,
+                          color: "#F8FAFC",
+                        }}
+                      >
+                        {selectedColumn?.subLabel ?? "Specialist Group/Sub Category"}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewRows.map((row, index) => {
+                      const color = pointColor(row.newDisplay as PointValue);
+                      return (
+                        <tr key={row.employee.id}>
+                          <td
+                            className="px-2.5 py-1.5 font-semibold text-primary"
+                            style={{
+                              background: index % 2 === 0 ? "var(--bg-elevated)" : "var(--bg-subtle)",
+                              borderBottom: `1px solid ${previewGridBorder}`,
+                              borderRight: `1px solid ${previewGridBorder}`,
+                            }}
+                          >
+                            <div className="truncate text-[12px]">{row.employee.name}</div>
+                            <div className="truncate text-[9px] font-medium text-muted">{row.employee.position || "-"}</div>
+                          </td>
+                          <td
+                            className="px-2.5 py-1.5 text-center"
+                            style={{
+                              background: index % 2 === 0 ? "var(--bg-elevated)" : "var(--bg-subtle)",
+                              borderBottom: `1px solid ${previewGridBorder}`,
+                            }}
+                          >
+                            <div
+                              className="mx-auto flex h-7 min-w-12 max-w-20 items-center justify-center rounded-md px-3 text-sm font-bold"
+                              style={{ backgroundColor: color.bg, color: color.text }}
+                              title={`Sebelumnya: ${row.oldDisplay}, Baru: ${row.newDisplay}`}
+                            >
+                              {row.newDisplay}
+                            </div>
+                            <div className="mt-0.5 text-[9px] text-muted">{row.oldDisplay} -&gt; {row.newDisplay}</div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             ) : (
               <div className="rounded-md px-3 py-6 text-center text-xs text-muted surface-subtle">

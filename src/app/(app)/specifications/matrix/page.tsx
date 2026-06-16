@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import type { Employee, Skill, EmployeeSkillRating } from "@/types";
 import EmployeeSidebar from "@/components/matrix/EmployeeSidebar";
 import RadarChart from "@/components/matrix/RadarChart";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import InputPointPanel, { type BulkPointResult } from "@/components/specifications/InputPointPanel";
 import SpecialistPointSearch from "@/components/specifications/SpecialistPointSearch";
 import {
@@ -14,12 +15,25 @@ import {
 } from "@/lib/matrix-utils";
 
 type SidePanelMode = "skill-filter" | null;
+type DeletePointTarget = {
+  employeeId: string;
+  employeeName: string;
+  skillId: string;
+  skillName: string;
+  skillLabel: string;
+  display: string;
+};
 
 // ═══════════════════════════════════════════════════════════
 // MAIN PAGE
 // ═══════════════════════════════════════════════════════════
 
 export default function MatrixPage() {
+  const allColumnNames = useMemo(
+    () => TAB_GROUPS[0].groups.flatMap((group) => group.cols.map((col) => col.skillName)),
+    [],
+  );
+
   // ─── Data state ────────────────────────────────────────
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -40,11 +54,19 @@ export default function MatrixPage() {
   const [sidebarEmployee, setSidebarEmployee] = useState<Employee | null>(null);
   const [compareEmployee, setCompareEmployee] = useState<Employee | null>(null);
   const [compareMode, setCompareMode] = useState(false);
+  const [columnFilterOpen, setColumnFilterOpen] = useState(false);
+  const [columnSearch, setColumnSearch] = useState("");
+  const [appliedColumnNames, setAppliedColumnNames] = useState<Set<string>>(() => new Set(allColumnNames));
+  const [draftColumnNames, setDraftColumnNames] = useState<Set<string>>(() => new Set(allColumnNames));
   const [sidePanelMode, setSidePanelMode] = useState<SidePanelMode>(null);
   const [inputPointOpen, setInputPointOpen] = useState(false);
   const [highlightedCells, setHighlightedCells] = useState<Set<CellKey>>(new Set());
+  const [deleteTarget, setDeleteTarget] = useState<DeletePointTarget | null>(null);
+  const [deletingPoint, setDeletingPoint] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const columnFilterButtonRef = useRef<HTMLButtonElement>(null);
+  const columnFilterPanelRef = useRef<HTMLDivElement>(null);
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isAllTab = activeTab === 0;
@@ -57,9 +79,18 @@ export default function MatrixPage() {
   }, [skills]);
 
   const activeGroups = TAB_GROUPS[activeTab].groups;
+  const visibleGroups = useMemo(
+    () => activeGroups
+      .map((group) => ({
+        ...group,
+        cols: group.cols.filter((col) => appliedColumnNames.has(col.skillName)),
+      }))
+      .filter((group) => group.cols.length > 0),
+    [activeGroups, appliedColumnNames],
+  );
   const activeCols: FlatCol[] = useMemo(
-    () => activeGroups.flatMap((g) => g.cols.map((c) => ({ ...c, headerBg: g.headerBg, subBg: g.subBg, group: g.group }))),
-    [activeGroups],
+    () => visibleGroups.flatMap((g) => g.cols.map((c) => ({ ...c, headerBg: g.headerBg, subBg: g.subBg, group: g.group }))),
+    [visibleGroups],
   );
 
   const filteredEmployees = useMemo(() => {
@@ -136,12 +167,36 @@ export default function MatrixPage() {
     setSortConfig(null);
     setActiveTab(0);
     setSidePanelMode(null);
+    setColumnFilterOpen(false);
     setInputPointOpen(true);
   }, []);
 
   const handleSkillFilterClick = useCallback(() => {
+    setColumnFilterOpen(false);
     setSidePanelMode((mode) => mode === "skill-filter" ? null : "skill-filter");
   }, []);
+
+  const handleColumnFilterClick = useCallback(() => {
+    setSidePanelMode(null);
+    setDraftColumnNames(new Set(appliedColumnNames));
+    setColumnFilterOpen((open) => !open);
+  }, [appliedColumnNames]);
+
+  const handleColumnFilterApply = useCallback(() => {
+    const next = new Set(draftColumnNames);
+    setAppliedColumnNames(next);
+    setColumnFilterOpen(false);
+    setSortConfig((prev) => prev && !next.has(prev.skillName) ? null : prev);
+  }, [draftColumnNames]);
+
+  const handleColumnFilterReset = useCallback(() => {
+    const next = new Set(allColumnNames);
+    setDraftColumnNames(next);
+    setAppliedColumnNames(next);
+    setColumnSearch("");
+    setColumnFilterOpen(false);
+    setSortConfig(null);
+  }, [allColumnNames]);
 
   const handlePanelClose = useCallback(() => {
     setSidePanelMode(null);
@@ -186,6 +241,50 @@ export default function MatrixPage() {
     showToast(`${items.length} point staff berhasil disimpan.`);
   }, [showToast]);
 
+  const handleDeletePointRequest = useCallback((target: DeletePointTarget) => {
+    setEditingCell(null);
+    setDeleteTarget(target);
+  }, []);
+
+  const handleDeletePointConfirm = useCallback(async () => {
+    if (!deleteTarget || deletingPoint) return;
+    setDeletingPoint(true);
+    setError("");
+    const key: CellKey = `${deleteTarget.employeeId}:${deleteTarget.skillId}`;
+    try {
+      const res = await fetch("/api/employee-skills", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          employeeId: deleteTarget.employeeId,
+          skillId: deleteTarget.skillId,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to delete point.");
+      setRatings((prev) => {
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+      setDirty((prev) => {
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+      setHighlightedCells((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      setDeleteTarget(null);
+      showToast(`Point ${deleteTarget.employeeName} berhasil dihapus.`);
+    } catch {
+      setError("Failed to delete point.");
+    } finally {
+      setDeletingPoint(false);
+    }
+  }, [deleteTarget, deletingPoint, showToast]);
+
   useEffect(() => {
     return () => {
       if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
@@ -194,6 +293,17 @@ export default function MatrixPage() {
   }, []);
 
   // ─── Save ──────────────────────────────────────────────
+  useEffect(() => {
+    if (!columnFilterOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (columnFilterButtonRef.current?.contains(target) || columnFilterPanelRef.current?.contains(target)) return;
+      setColumnFilterOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [columnFilterOpen]);
+
   const handleSave = useCallback(async () => {
     if (dirty.size === 0 || saving) return;
     setSaving(true); setError("");
@@ -245,7 +355,7 @@ export default function MatrixPage() {
     <div className="flex h-full flex-col">
       {/* TOOLBAR */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 shrink-0"
-        style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-sidebar)" }}>
+        style={{ borderBottom: "1px solid var(--border)", backgroundColor: "var(--bg-sidebar)"}}>
         <div>
           <h1 className="text-lg font-bold text-primary">SPECIALIST LIST</h1>
           <p className="text-xs text-muted">
@@ -253,6 +363,41 @@ export default function MatrixPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <div className="relative">
+            <button
+              ref={columnFilterButtonRef}
+              type="button"
+              onClick={handleColumnFilterClick}
+              className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+              aria-expanded={columnFilterOpen}
+              aria-haspopup="dialog"
+              style={columnFilterOpen
+                ? { border: "1px solid #2563eb", backgroundColor: "rgba(37, 99, 235, 0.14)", color: "#60a5fa" }
+                : { border: "1px solid var(--border)", backgroundColor: "var(--bg-elevated)", color: "var(--text-secondary)" }
+              }
+              title="Filter specialist column"
+            >
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 5.25h16.5M6.75 12h10.5M10.5 18.75h3" />
+              </svg>
+              Column Filter
+            </button>
+
+            {columnFilterOpen && (
+              <ColumnFilterPopover
+                panelRef={columnFilterPanelRef}
+                groups={TAB_GROUPS[0].groups}
+                search={columnSearch}
+                selected={draftColumnNames}
+                totalCount={allColumnNames.length}
+                onSearchChange={setColumnSearch}
+                onSelectedChange={setDraftColumnNames}
+                onReset={handleColumnFilterReset}
+                onApply={handleColumnFilterApply}
+              />
+            )}
+          </div>
+
           <button
             type="button"
             onClick={handleInputPointClick}
@@ -381,7 +526,7 @@ export default function MatrixPage() {
           {viewMode === "heatmap" && (
             <HeatmapView
               employees={filteredEmployees}
-              groups={activeGroups}
+              groups={visibleGroups}
               cols={activeCols}
               skillIdMap={skillIdMap}
               ratings={ratings}
@@ -400,12 +545,13 @@ export default function MatrixPage() {
               onHoverCol={setHoverCol}
               onColumnSort={handleColumnSort}
               onEmployeeClick={handleEmployeeClick}
+              onDeletePoint={handleDeletePointRequest}
             />
           )}
           {viewMode === "radar" && (
             <RadarView
               employees={filteredEmployees}
-              groups={activeGroups}
+              groups={visibleGroups}
               cols={activeCols}
               isAllTab={isAllTab}
               skillIdMap={skillIdMap}
@@ -417,7 +563,7 @@ export default function MatrixPage() {
           {viewMode === "list" && (
             <ListView
               employees={filteredEmployees}
-              groups={activeGroups}
+              groups={visibleGroups}
               cols={activeCols}
               skillIdMap={skillIdMap}
               ratings={ratings}
@@ -478,17 +624,17 @@ export default function MatrixPage() {
 
       {inputPointOpen && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#050814]/90 p-3"
           role="dialog"
           aria-modal="true"
           aria-labelledby="input-point-title"
         >
           <div
-            className="flex h-[88vh] w-full max-w-5xl min-h-0 flex-col overflow-hidden rounded-xl shadow-2xl"
+            className="flex h-[94vh] w-[96vw] max-w-7xl min-h-0 flex-col overflow-hidden rounded-xl shadow-2xl"
             style={{ border: "1px solid var(--border)", background: "var(--bg-sidebar)" }}
           >
             <div
-              className="flex items-center justify-between gap-4 px-5 py-4"
+              className="flex items-center justify-between gap-4 px-5 py-3"
               style={{ borderBottom: "1px solid var(--border)" }}
             >
               <div className="min-w-0">
@@ -534,10 +680,24 @@ export default function MatrixPage() {
       )}
 
       {/* ═══ SIDEBAR ═══ */}
+      {deleteTarget && (
+        <ConfirmDialog
+          title="Delete Point"
+          message={`Hapus point ${deleteTarget.display} untuk ${deleteTarget.employeeName} pada ${deleteTarget.skillLabel}?`}
+          cancelLabel="Cancel"
+          confirmLabel={deletingPoint ? "Deleting..." : "Delete Point"}
+          confirmVariant="danger"
+          onConfirm={handleDeletePointConfirm}
+          onCancel={() => {
+            if (!deletingPoint) setDeleteTarget(null);
+          }}
+        />
+      )}
+
       {sidebarEmployee && (
         <EmployeeSidebar
           employee={sidebarEmployee}
-          groups={activeGroups}
+          groups={visibleGroups}
           cols={activeCols}
           isAllTab={isAllTab}
           skillIdMap={skillIdMap}
@@ -556,10 +716,193 @@ export default function MatrixPage() {
 // HEATMAP VIEW
 // ═══════════════════════════════════════════════════════════
 
+function ColumnFilterPopover({
+  panelRef,
+  groups,
+  search,
+  selected,
+  totalCount,
+  onSearchChange,
+  onSelectedChange,
+  onReset,
+  onApply,
+}: {
+  panelRef: React.RefObject<HTMLDivElement | null>;
+  groups: GroupDef[];
+  search: string;
+  selected: Set<string>;
+  totalCount: number;
+  onSearchChange: (value: string) => void;
+  onSelectedChange: React.Dispatch<React.SetStateAction<Set<string>>>;
+  onReset: () => void;
+  onApply: () => void;
+}) {
+  const query = search.trim().toLowerCase();
+  const shownGroups = useMemo(
+    () => groups
+      .map((group) => {
+        const groupText = `${group.group} ${group.tag ?? ""}`.toLowerCase();
+        const cols = query && !groupText.includes(query)
+          ? group.cols.filter((col) => `${col.subLabel} ${col.skillName}`.toLowerCase().includes(query))
+          : group.cols;
+        return { ...group, cols };
+      })
+      .filter((group) => group.cols.length > 0),
+    [groups, query],
+  );
+
+  const allColumnNames = useMemo(() => groups.flatMap((group) => group.cols.map((col) => col.skillName)), [groups]);
+  const selectedCount = selected.size;
+  const allSelected = selectedCount === totalCount;
+
+  const setAll = (checked: boolean) => {
+    onSelectedChange(checked ? new Set(allColumnNames) : new Set());
+  };
+
+  const toggleColumn = (skillName: string) => {
+    onSelectedChange((prev) => {
+      const next = new Set(prev);
+      if (next.has(skillName)) next.delete(skillName);
+      else next.add(skillName);
+      return next;
+    });
+  };
+
+  const toggleGroup = (group: GroupDef) => {
+    onSelectedChange((prev) => {
+      const next = new Set(prev);
+      const names = group.cols.map((col) => col.skillName);
+      const everySelected = names.every((name) => next.has(name));
+      for (const name of names) {
+        if (everySelected) next.delete(name);
+        else next.add(name);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div
+      ref={panelRef}
+      className="absolute left-0 top-[calc(100%+8px)] z-[65] w-[360px] overflow-hidden rounded-xl shadow-2xl"
+      role="dialog"
+      aria-label="Filter Specialist Column"
+      style={{ border: "1px solid var(--border)", backgroundColor: "var(--bg-sidebar)" }}
+    >
+      <div className="px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
+        <div className="text-sm font-bold text-primary">Filter Specialist Column</div>
+        <div className="mt-1 text-[11px] text-muted">{selectedCount} of {totalCount} columns shown</div>
+      </div>
+
+      <div className="space-y-3 p-3">
+        <div className="relative">
+          <svg className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <input
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder="Search column..."
+            className="w-full rounded-lg py-2 pl-8 pr-3 text-sm outline-none transition-colors focus:ring-1 focus:ring-blue-500"
+            style={{ border: "1px solid var(--input-border)", backgroundColor: "var(--input-bg)", color: "var(--input-text)" }}
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAll(true)}
+            className="flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition-colors"
+            style={{ border: "1px solid var(--border)", backgroundColor: allSelected ? "var(--nav-active-bg)" : "var(--bg-elevated)", color: allSelected ? "var(--nav-active-text)" : "var(--text-secondary)" }}
+          >
+            Select All
+          </button>
+          <button
+            type="button"
+            onClick={() => setAll(false)}
+            className="flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition-colors"
+            style={{ border: "1px solid var(--border)", backgroundColor: selectedCount === 0 ? "var(--nav-active-bg)" : "var(--bg-elevated)", color: selectedCount === 0 ? "var(--nav-active-text)" : "var(--text-secondary)" }}
+          >
+            Clear All
+          </button>
+        </div>
+      </div>
+
+      <div className="max-h-[380px] overflow-y-auto px-3 pb-3">
+        {shownGroups.length === 0 ? (
+          <div className="rounded-lg px-3 py-6 text-center text-xs text-muted" style={{ border: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-subtle)" }}>
+            No columns found.
+          </div>
+        ) : shownGroups.map((group) => {
+          const groupNames = group.cols.map((col) => col.skillName);
+          const checkedCount = groupNames.filter((name) => selected.has(name)).length;
+          const groupChecked = checkedCount === groupNames.length;
+          const groupMixed = checkedCount > 0 && checkedCount < groupNames.length;
+
+          return (
+            <div key={`${group.group}-${group.tag ?? ""}`} className="mb-3 rounded-lg" style={{ border: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-subtle)" }}>
+              <label className="flex cursor-pointer items-center gap-2 px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={groupChecked}
+                  aria-checked={groupMixed ? "mixed" : groupChecked}
+                  onChange={() => toggleGroup(group)}
+                  className="h-4 w-4 rounded"
+                  style={{ accentColor: "#2563eb" }}
+                />
+                <span className="min-w-0 flex-1 truncate text-xs font-bold text-primary">
+                  {group.group}{group.tag ? ` [${group.tag}]` : ""}
+                </span>
+                <span className="text-[10px] text-muted">{checkedCount}/{groupNames.length}</span>
+              </label>
+              <div className="space-y-1 px-3 pb-3">
+                {group.cols.map((col) => (
+                  <label key={col.skillName} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-white/5">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(col.skillName)}
+                      onChange={() => toggleColumn(col.skillName)}
+                      className="h-3.5 w-3.5 rounded"
+                      style={{ accentColor: "#2563eb" }}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-xs text-secondary">{col.subLabel}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between gap-3 px-4 py-3" style={{ borderTop: "1px solid var(--border)" }}>
+        <div className="text-[11px] font-medium text-muted">{selectedCount} of {totalCount} columns shown</div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onReset}
+            className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors"
+            style={{ border: "1px solid var(--border)", backgroundColor: "var(--bg-elevated)", color: "var(--text-secondary)" }}
+          >
+            Reset
+          </button>
+          <button
+            type="button"
+            onClick={onApply}
+            className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+          >
+            Apply
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
 function HeatmapView({
   employees, groups, cols, skillIdMap, ratings, dirty,
   editingCell, hoverRow, hoverCol, sortConfig, inputRef,
-  readOnly, highlightedCells, onCellClick, onCellRightClick, onInputBlur, onHoverRow, onHoverCol, onColumnSort, onEmployeeClick,
+  readOnly, highlightedCells, onCellClick, onCellRightClick, onInputBlur, onHoverRow, onHoverCol, onColumnSort, onEmployeeClick, onDeletePoint,
 }: {
   employees: Employee[];
   groups: GroupDef[];
@@ -581,6 +924,7 @@ function HeatmapView({
   onHoverCol: (idx: number) => void;
   onColumnSort: (skillName: string) => void;
   onEmployeeClick: (emp: Employee) => void;
+  onDeletePoint: (target: DeletePointTarget) => void;
 }) {
   const darkenHeaderColor = (hex: string, amount = 0.68, alpha = 1) => {
     const clean = hex.replace("#", "");
@@ -603,16 +947,16 @@ function HeatmapView({
 
   return (
     <table className="border-separate border-spacing-0">
-      <thead className="sticky top-0 z-50" style={{ background: "var(--bg-sidebar)", boxShadow: headerShadow }}>
+      <thead className="sticky top-0 z-50" style={{ backgroundColor: "var(--bg-sidebar)", boxShadow: headerShadow}}>
         {/* Row 1: Schwierigkeit */}
         <tr>
           <th className="sticky left-0 z-50 px-3 py-1 text-left text-[10px] font-bold uppercase tracking-wider"
-            style={{ background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }} colSpan={3}>
+            style={{ backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }} colSpan={3}>
             Schwierigkeit
           </th>
           {cols.map((col, ci) => (
             <th key={ci} className="px-1 py-1 text-center text-[10px] font-bold min-w-[64px]"
-              style={{ background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
+              style={{ backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
               {col.schwierigkeit}
             </th>
           ))}
@@ -620,10 +964,10 @@ function HeatmapView({
 
         {/* Row 2: Group headers */}
         <tr>
-          <th className="sticky left-0 z-50" rowSpan={2} style={{ minWidth: 42, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)" }}></th>
-          <th className="sticky left-[42px] z-50" rowSpan={2} style={{ minWidth: 130, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)" }}></th>
+          <th className="sticky left-0 z-50" rowSpan={2} style={{ minWidth: 42, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)" }}></th>
+          <th className="sticky left-[42px] z-50" rowSpan={2} style={{ minWidth: 130, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)" }}></th>
           <th className="sticky left-[172px] z-50 px-2 py-1 text-[10px] font-bold uppercase"
-            rowSpan={2} style={{ minWidth: 90, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }}>
+            rowSpan={2} style={{ minWidth: 90, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }}>
             Jabatan
           </th>
           {groups.map((g, gi) => {
@@ -632,7 +976,6 @@ function HeatmapView({
               <th key={gi} colSpan={g.cols.length}
                 className="px-2 py-1.5 text-center text-[10px] font-extrabold"
                 style={{
-                  backgroundClip: "padding-box",
                   backgroundColor: darkenHeaderColor(g.headerBg, 0.66, 1),
                   border: "1px solid rgba(255, 255, 255, 0.14)",
                   color: "#F8FAFC",
@@ -654,7 +997,6 @@ function HeatmapView({
               <th key={ci}
                 className="px-1 py-1.5 text-center text-[10px] font-bold cursor-pointer hover:brightness-95 transition-all"
                 style={{
-                  backgroundClip: "padding-box",
                   backgroundColor: darkenHeaderColor(col.subBg, 0.58, 1),
                   minWidth: 64,
                   border: "1px solid rgba(255, 255, 255, 0.12)",
@@ -670,14 +1012,14 @@ function HeatmapView({
         </tr>
 
         {/* Row 4: Staff / Jabatan */}
-        <tr style={{ background: "var(--bg-sidebar)" }}>
+        <tr style={{ backgroundColor: "var(--bg-sidebar)" }}>
           <th className="sticky left-0 z-50 px-2 py-1.5 text-[10px] font-bold text-center uppercase"
-            style={{ minWidth: 42, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", color: "var(--text-muted)" }}>No</th>
+            style={{ minWidth: 42, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>No</th>
           <th className="sticky left-[42px] z-50 px-2 py-1.5 text-[10px] font-bold text-left uppercase"
-            style={{ minWidth: 130, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", color: "var(--text-muted)" }}>Staff</th>
+            style={{ minWidth: 130, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>Staff</th>
           <th className="sticky left-[172px] z-50 px-2 py-1.5 text-[10px] font-bold text-left uppercase"
-            style={{ minWidth: 90, background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }}>Jabatan</th>
-          {cols.map((_, ci) => <th key={ci} style={{ background: "var(--bg-sidebar)", backgroundClip: "padding-box", border: "1px solid var(--border-subtle)" }} />)}
+            style={{ minWidth: 90, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }}>Jabatan</th>
+          {cols.map((_, ci) => <th key={ci} style={{ backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)" }} />)}
         </tr>
       </thead>
 
@@ -689,16 +1031,16 @@ function HeatmapView({
             <tr key={emp.id}
               onMouseEnter={() => onHoverRow(empIdx)} onMouseLeave={() => onHoverRow(-1)}>
               <td className="sticky left-0 z-30 px-2 py-1.5 text-center text-[10px] font-medium"
-                style={{ background: rowBg, backgroundClip: "padding-box", border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
+                style={{ backgroundColor: rowBg, border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
                 {empIdx + 1}
               </td>
               <td className="sticky left-[42px] z-30 px-2 py-1.5 cursor-pointer group"
-                style={{ background: rowBg, backgroundClip: "padding-box", border: "1px solid var(--border-subtle)" }}
+                style={{ backgroundColor: rowBg, border: "1px solid var(--border-subtle)" }}
                 onClick={() => onEmployeeClick(emp)}>
                 <div className="text-xs font-semibold group-hover:text-blue-600 transition-colors" style={{ color: "var(--text-primary)" }}>{emp.name}</div>
               </td>
               <td className="sticky left-[172px] z-30 px-2 py-1.5"
-                style={{ background: rowBg, backgroundClip: "padding-box", border: "1px solid var(--border-subtle)", boxShadow: frozenDividerShadow }}>
+                style={{ backgroundColor: rowBg, border: "1px solid var(--border-subtle)", boxShadow: frozenDividerShadow }}>
                 <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>{emp.position || "-"}</div>
               </td>
 
@@ -710,13 +1052,14 @@ function HeatmapView({
                 const isDirtyCell = skillId ? dirty.has(cellKey) : false;
                 const isHighlightedCell = highlightedCells.has(cellKey);
                 const isColHovered = hoverCol === ci;
+                const hasPoint = Boolean(skillId && (val.rating > 0 || val.label || val.display));
                 const colorInfo = val.label && LABEL_COLORS[val.label]
                   ? LABEL_COLORS[val.label]
                   : RATING_COLORS[Math.min(val.rating, 6)] || RATING_COLORS[0];
 
                 return (
                   <td key={ci}
-                    className={`text-center transition-all duration-300 ${readOnly ? "cursor-default" : "cursor-pointer"} ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isHighlightedCell ? "ring-2 ring-inset ring-green-400" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
+                    className={`group relative text-center transition-all duration-300 ${readOnly ? "cursor-default" : "cursor-pointer"} ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isHighlightedCell ? "ring-2 ring-inset ring-green-400" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
                     style={{ minWidth: 64, border: "1px solid var(--border-subtle)" }}
                     onMouseEnter={() => onHoverCol(ci)} onMouseLeave={() => onHoverCol(-1)}
                     onClick={() => { if (!readOnly) onCellClick(emp.id, col.skillName); }}
@@ -734,12 +1077,39 @@ function HeatmapView({
                         className="w-full px-1 py-1.5 text-center text-xs font-bold border-0 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-blue-100 dark:bg-blue-950/80"
                         maxLength={1} onClick={(e) => e.stopPropagation()} />
                     ) : (
-                      <div className="px-1 py-1.5 text-xs font-bold transition-colors" style={{
-                        backgroundColor: val.rating > 0 || val.label ? colorInfo.bg : "transparent",
-                        color: val.rating > 0 || val.label ? colorInfo.text : "var(--text-disabled)",
-                      }}>
-                        {val.display || "-"}
-                      </div>
+                      <>
+                        <div className="px-1 py-1.5 text-xs font-bold transition-colors" style={{
+                          backgroundColor: val.rating > 0 || val.label ? colorInfo.bg : "transparent",
+                          color: val.rating > 0 || val.label ? colorInfo.text : "var(--text-disabled)",
+                        }}>
+                          {val.display || "-"}
+                        </div>
+                        {hasPoint && skillId && (
+                          <button
+                            type="button"
+                            aria-label={`Delete point ${emp.name} ${col.subLabel}`}
+                            title="Delete point"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              onDeletePoint({
+                                employeeId: emp.id,
+                                employeeName: emp.name,
+                                skillId,
+                                skillName: col.skillName,
+                                skillLabel: col.subLabel,
+                                display: val.display,
+                              });
+                            }}
+                            className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                            style={{ backgroundColor: "rgba(220, 38, 38, 0.92)", color: "#fff" }}
+                          >
+                            <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor" aria-hidden="true">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                        )}
+                      </>
                     )}
                   </td>
                 );
