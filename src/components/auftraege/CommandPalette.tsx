@@ -83,7 +83,7 @@ export default function CommandPalette({
     { id: "go-planning",  label: "Planning",                 hint: "/planning",        icon: "🏠", href: "/planning" },
     { id: "go-employees", label: "Data Employees",           hint: "/employees",       icon: "👥", href: "/employees" },
     { id: "go-projects",  label: "Projects",                 hint: "/projects",        icon: "📁", href: "/projects" },
-    { id: "go-specs",     label: "Specs",                    hint: "/specs",           icon: "📋", href: "/specs" },
+    { id: "go-specs",     label: "Specs",                    hint: "/specifications",  icon: "📋", href: "/specifications" },
     { id: "go-recommend", label: "Recommend",                hint: "/recommend",       icon: "✨", href: "/recommend" },
   ], [onSetTab]);
 

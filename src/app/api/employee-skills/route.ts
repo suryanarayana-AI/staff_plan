@@ -31,3 +31,19 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ saved: results.length });
 }
+
+export async function DELETE(req: NextRequest) {
+  const body = await req.json().catch(() => ({}));
+  const employeeId = typeof body.employeeId === "string" ? body.employeeId : "";
+  const skillId = typeof body.skillId === "string" ? body.skillId : "";
+
+  if (!employeeId || !skillId) {
+    return NextResponse.json({ error: "employeeId and skillId are required" }, { status: 400 });
+  }
+
+  const result = await prisma.employeeSkill.deleteMany({
+    where: { employeeId, skillId },
+  });
+
+  return NextResponse.json({ deleted: result.count });
+}
