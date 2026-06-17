@@ -15,7 +15,7 @@
 
 import ExcelJS from "exceljs";
 import { format as fmtDate } from "date-fns";
-import { compareAuftrag, getDefaultSort, type SortState } from "./auftragSort";
+import { compareAuftrag, getDefaultSort, getSpareRegisterDays, type SortState } from "./auftragSort";
 import { columnsForStatus, type Col } from "./auftragColumns";
 import type { Auftrag } from "@/types";
 
@@ -78,6 +78,10 @@ function isPlaceholderName(v: unknown): boolean {
 }
 
 function cellValue(a: Auftrag, col: Col): string | number {
+  if (col.key === "spareRegister") {
+    const days = getSpareRegisterDays(a);
+    return days === null ? "" : days;
+  }
   const v = a[col.key];
   if (v === null || v === undefined || v === "") return "";
   // Kolom koordinator: sembunyikan nilai placeholder.

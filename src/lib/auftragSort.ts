@@ -25,7 +25,7 @@ const DATE_KEYS = new Set<string>([
 
 const NUMBER_KEYS = new Set<string>([
   "budgetBL", "budgetPL", "budgetDS", "budgetMMU", "budget3D", "budget2D",
-  "hoursTotal", "collum", "timeNeeded", "kelebihan",
+  "hoursTotal", "collum", "timeNeeded", "kelebihan", "spareRegister",
 ]);
 
 export function getColumnType(key: string): "date" | "number" | "string" {
@@ -40,12 +40,26 @@ function isEmpty(v: unknown): boolean {
   return s === "" || s === "-";
 }
 
+export function getSpareRegisterDays(a: Auftrag): number | null {
+  if (!a.tanggalMulai || !a.datenToAsia) return null;
+
+  const start = new Date(a.tanggalMulai);
+  const toBali = new Date(a.datenToAsia);
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(toBali.getTime())) {
+    return null;
+  }
+  start.setHours(0, 0, 0, 0);
+  toBali.setHours(0, 0, 0, 0);
+  return Math.round((start.getTime() - toBali.getTime()) / 86400000);
+}
+
 /**
  * Compare dua Auftrag berdasarkan field + arah. Empty selalu ke akhir.
  */
 export function compareAuftrag(a: Auftrag, b: Auftrag, field: string, dir: SortDir): number {
-  const av = (a as unknown as Record<string, unknown>)[field];
-  const bv = (b as unknown as Record<string, unknown>)[field];
+  const av = field === "spareRegister" ? getSpareRegisterDays(a) : (a as unknown as Record<string, unknown>)[field];
+  const bv = field === "spareRegister" ? getSpareRegisterDays(b) : (b as unknown as Record<string, unknown>)[field];
 
   const aEmpty = isEmpty(av);
   const bEmpty = isEmpty(bv);
