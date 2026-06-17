@@ -8,6 +8,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import {
   resolveCollisions,
   placeTeam,
+  computeDelta,
   type StaffingMemberInput,
   type BusyInterval,
   type SpecialistType,
@@ -15,6 +16,7 @@ import {
 } from "./staffing";
 import { subtractWorkdays } from "./workdays";
 import { ensurePlanningProjectForAuftrag } from "./auftragPlanningProjects";
+import { SKILLNAME_TO_SPECIALIST } from "./specialistSkillMap";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -73,6 +75,31 @@ export async function buildBusyByEmployee(
   return out;
 }
 
+/** Kandidat untuk branch "tambah anggota baru" engine + saran skill di UI.
+ *  Employee ACTIVE yang belum jadi member, ditandai SpecialistType dari skill
+ *  tertinggi yang ia punya (fallback GENERAL). */
+export async function buildCandidatePool(
+  db: Db,
+  excludeEmployeeIds: string[],
+): Promise<{ employeeId: string; specialistType: SpecialistType }[]> {
+  const emps = await db.employee.findMany({
+    where: { status: "ACTIVE", id: { notIn: excludeEmployeeIds } },
+    include: { skills: { include: { skill: true } } },
+  });
+  return emps.map((e) => {
+    let bestType: SpecialistType = "GENERAL";
+    let bestRating = -1;
+    for (const es of e.skills) {
+      const t = SKILLNAME_TO_SPECIALIST[es.skill.name] as SpecialistType | undefined;
+      if (t && es.rating > bestRating) {
+        bestRating = es.rating;
+        bestType = t;
+      }
+    }
+    return { employeeId: e.id, specialistType: bestType };
+  });
+}
+
 export interface LoadedStaffing {
   id: string;
   auftragId: string;
@@ -120,6 +147,8 @@ export interface StaffingProposal {
   unresolvedColumns: number;
   spills: { fromMemberId: string; toMemberId: string; columns: number }[];
   addedMembers: { employeeId: string; specialistType: SpecialistType; columns: number }[];
+  /** Pool kandidat (employee aktif non-member) + tipe spesialis terderivasi dari skill. */
+  candidates: { employeeId: string; specialistType: SpecialistType }[];
   placements: {
     memberId: string;
     employeeId: string;
@@ -144,15 +173,18 @@ export async function proposeStaffing(
 ): Promise<StaffingProposal | null> {
   const loaded = await loadStaffing(db, staffingId);
   if (!loaded) return null;
+  const memberEmpIds = loaded.members.map((m) => m.employeeId);
+  // Pool kandidat (skill-aware) supaya engine bisa mengusulkan "tambah anggota".
+  const candidatePool = opts?.candidatePool ?? (await buildCandidatePool(db, memberEmpIds));
   if (!loaded.anchorDate) {
     return {
-      delta: 0, unresolvedColumns: 0, spills: [], addedMembers: [], placements: [],
+      delta: 0, unresolvedColumns: 0, spills: [], addedMembers: [], candidates: candidatePool, placements: [],
       warnings: ["Tanggal Send (datenFromAsia) & To Customer kosong — set tanggal dulu."],
     };
   }
   const busy = await buildBusyByEmployee(
     db,
-    loaded.members.map((m) => m.employeeId),
+    memberEmpIds,
     { excludeStaffingMemberIds: loaded.members.map((m) => m.id) },
   );
   const res = resolveCollisions({
@@ -161,13 +193,14 @@ export async function proposeStaffing(
     spanStart: loaded.spanStart,
     members: loaded.members,
     busyByEmployee: busy,
-    candidatePool: opts?.candidatePool ?? [],
+    candidatePool,
   });
   return {
     delta: res.delta,
     unresolvedColumns: res.unresolvedColumns,
     spills: res.spills,
     addedMembers: res.addedMembers,
+    candidates: candidatePool,
     placements: res.placements.map((p) => ({
       memberId: p.memberId,
       employeeId: p.employeeId,
@@ -233,6 +266,19 @@ export async function applyStaffing(
   const toWrite = placements.filter((p) => p.start && p.end && p.placedColumns > 0);
   const label = auftrag.projektNo || auftrag.auftragNr;
 
+  // Encode marker ke notes supaya Gantt bisa menggambar tanda ✕ (koor kumpul @
+  // Send) + notasi Δ (planned-budget) tanpa mengubah pipeline Gantt:
+  //   "[Staffing] <label>"                — anggota biasa
+  //   "[Staffing|KOOR] <label>"           — koordinator
+  //   "[Staffing|KOOR|Δ+2] <label>"       — koordinator + delta proyek
+  const delta = computeDelta(loaded.members, loaded.budget);
+  const coordById = new Map(loaded.members.map((m) => [m.id, !!m.isCoordinator]));
+  const staffingNote = (memberId: string): string => {
+    if (!coordById.get(memberId)) return `[Staffing] ${label}`;
+    const dTok = delta !== 0 ? `|Δ${delta > 0 ? "+" : ""}${delta}` : "";
+    return `[Staffing|KOOR${dTok}] ${label}`;
+  };
+
   await prisma.$transaction(async (tx) => {
     await tx.assignment.deleteMany({ where: { staffingMemberId: { in: memberIds } } });
     for (const p of toWrite) {
@@ -243,7 +289,7 @@ export async function applyStaffing(
           type: "PROJECT",
           startDate: p.start as Date,
           endDate: p.end as Date,
-          notes: `[Staffing] ${label}`,
+          notes: staffingNote(p.memberId),
           staffingMemberId: p.memberId,
           createdById: opts?.createdById ?? null,
         },

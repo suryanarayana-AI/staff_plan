@@ -252,6 +252,15 @@ export default function GanttBar({
     20
   );
 
+  // Marker staffing yang di-encode applyStaffing ke dalam notes:
+  //   [Staffing] / [Staffing|KOOR] / [Staffing|KOOR|Δ+2]
+  // Dirender sebagai chip ✕ (koor kumpul @ Send) + Δ (planned-budget) di bar.
+  const notesRaw = assignment.notes || "";
+  const staffMatch = /^\[Staffing(\|KOOR)?(\|Δ([+-]?\d+))?\]/.exec(notesRaw);
+  const isStaffKoor = !!staffMatch && notesRaw.includes("|KOOR");
+  const staffDelta = staffMatch && staffMatch[3] !== undefined ? Number(staffMatch[3]) : null;
+  const cleanNotes = staffMatch ? notesRaw.replace(/^\[Staffing[^\]]*\]\s*/, "") : notesRaw;
+
   // Build tooltip — include a compact izin summary for partial-day leaves
   // that fall within this assignment's date range.
   let izinLine = "";
@@ -277,7 +286,11 @@ export default function GanttBar({
     label,
     `${format(new Date(assignment.startDate), "dd MMM yyyy")} → ${format(new Date(assignment.endDate), "dd MMM yyyy")}`,
     assignment.employee?.name ? `Employee: ${assignment.employee.name}` : "",
-    assignment.notes ? `Notes: ${assignment.notes}` : "",
+    isStaffKoor ? "✕ Koordinator — kumpul project di tanggal Send" : "",
+    staffDelta !== null && staffDelta !== 0
+      ? `Δ ${staffDelta > 0 ? `+${staffDelta} (over budget)` : `${staffDelta} (under budget)`}`
+      : "",
+    cleanNotes ? `Notes: ${cleanNotes}` : "",
     izinLine,
     hasConflict ? "⚠ Scheduling conflict" : "",
   ].filter(Boolean);
@@ -383,6 +396,23 @@ export default function GanttBar({
         onPointerUp={handlePointerUp}
       >
         <span className="truncate flex-1">{label}</span>
+        {isStaffKoor && (
+          <span className="ml-1 shrink-0 font-bold leading-none" title="Koordinator — kumpul project di tanggal Send">
+            ✕
+          </span>
+        )}
+        {staffDelta !== null && staffDelta !== 0 && (
+          <span
+            className="ml-1 shrink-0 rounded px-1 text-[10px] font-semibold leading-tight"
+            title="Δ = Planned − Budget (Collum)"
+            style={{
+              background: staffDelta > 0 ? "rgba(220,38,38,0.15)" : "rgba(180,83,9,0.15)",
+              color: staffDelta > 0 ? "#dc2626" : "#b45309",
+            }}
+          >
+            {staffDelta > 0 ? `+${staffDelta}` : staffDelta}
+          </span>
+        )}
         {hasConflict && (
           <span className="ml-1 shrink-0 text-red-500" title="Scheduling conflict">
             <svg className="h-3 w-3" fill="currentColor" viewBox="0 0 20 20">

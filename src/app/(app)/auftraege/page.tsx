@@ -8,7 +8,6 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import CommandPalette from "@/components/auftraege/CommandPalette";
 import AuftragContextMenu, { type ContextMenuState } from "@/components/auftraege/AuftragContextMenu";
 import AuftragSlideOver from "@/components/auftraege/AuftragSlideOver";
-import StaffingSlideOver from "@/components/auftraege/StaffingSlideOver";
 import TableFilters, { type AuftragFilterState, EMPTY_AUFTRAG_FILTERS } from "@/components/auftraege/TableFilters";
 import { useRouter } from "next/navigation";
 import type { Auftrag } from "@/types";
@@ -452,7 +451,6 @@ export default function AuftraegePage() {
   const [pendingMove,        setPendingMove]        = useState<PendingMove | null>(null);
   const [lateInfoTarget,     setLateInfoTarget]     = useState<Auftrag | null>(null);
   const [selectedId,         setSelectedId]         = useState<string | null>(null);
-  const [staffingId,         setStaffingId]         = useState<string | null>(null);
   const [activeTab,          setActiveTab]          = useState<TabKey>("AUFTRAG");
   // Search inline dihapus — gunakan Ctrl+K Command Palette saja (single
   // source of truth, sesuai pola webapp).
@@ -1807,14 +1805,6 @@ export default function AuftraegePage() {
         />
       )}
 
-      {/* ── Staffing panel (Team Staffing & Column Distribution) ── */}
-      {staffingId && (
-        <StaffingSlideOver
-          auftrag={auftraege.find((a) => a.id === staffingId) ?? null}
-          onClose={() => setStaffingId(null)}
-        />
-      )}
-
       {/* ── Delete confirm ── */}
       {deleteTarget && (
         <ConfirmDialog
@@ -1845,7 +1835,6 @@ export default function AuftraegePage() {
           currentStatus={activeTab}
           onMove={(ids, target) => requestMoveAuftraegeToStatus(ids, target)}
           onEdit={(id) => setSelectedId(id)}
-          onStaffing={(id) => setStaffingId(id)}
           onCopyExcel={(ids) => handleCopyExcel(ids)}
           onDelete={(ids) => {
             if (ids.length === 1) setDeleteTarget(ids[0]);

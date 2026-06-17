@@ -9,6 +9,7 @@ import AssignmentModal from "./AssignmentModal";
 import LeaveModal from "./LeaveModal";
 import LeaveHeatmapDrawer from "./LeaveHeatmapDrawer";
 import GanttContextMenu, { type ContextMenuItem } from "./GanttContextMenu";
+import StaffingSlideOver from "@/components/auftraege/StaffingSlideOver";
 import ToastContainer from "./Toast";
 import { useToast } from "@/hooks/useToast";
 import { useUndoRedo } from "@/hooks/useUndoRedo";
@@ -68,6 +69,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
   const [markWeekends, setMarkWeekends] = useState(false);
   const [excludeWeekends, setExcludeWeekends] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [staffingTarget, setStaffingTarget] = useState<{ auftragId: string; title: string } | null>(null);
   const [editingAssignment, setEditingAssignment] = useState<AssignmentWithRelations | null>(null);
   const [prefilledEmployeeId, setPrefilledEmployeeId] = useState("");
   const [prefilledStartDate, setPrefilledStartDate] = useState<Date | null>(null);
@@ -719,6 +721,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
         onAddAssignment={() => { setEditingAssignment(null); setPrefilledEmployeeId(""); setPrefilledStartDate(null); setModalOpen(true); }}
         onAddLeave={() => { setEditingLeave(null); setPrefilledEmployeeId(""); setPrefilledStartDate(null); setPrefilledStartMinute(undefined); setPrefilledEndMinute(undefined); setLeaveModalOpen(true); }}
         onGenerateFromOnProcess={handleGenerateFromOnProcess}
+        onPlanStaffing={(auftragId, title) => setStaffingTarget({ auftragId, title })}
         onPrev={handlePrev} onNext={handleNext} onToday={handleToday}
         canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
         filterEmployeeId={filterEmployeeId} filterProjectId={filterProjectId}
@@ -780,6 +783,22 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
           </div>
         </div>
       </div>
+
+      {staffingTarget && (
+        <StaffingSlideOver
+          auftragId={staffingTarget.auftragId}
+          title={staffingTarget.title}
+          onClose={() => setStaffingTarget(null)}
+          onApplied={async () => {
+            // Refresh assignment di Gantt supaya bar staffing langsung muncul
+            // (tak perlu pindah halaman).
+            try {
+              const r = await fetch(API_ASSIGNMENTS);
+              if (r.ok) onAssignmentsChange(await r.json());
+            } catch { /* ignore */ }
+          }}
+        />
+      )}
 
       {modalOpen && (
         <AssignmentModal

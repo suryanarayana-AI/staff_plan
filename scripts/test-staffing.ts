@@ -42,7 +42,9 @@ function countWorkdaysInclusive(start: Date, end: Date): number {
 
 // Anchor tetap (deterministik). Clamp ke weekday di dalam engine.
 const ANCHOR = new Date(2026, 5, 19); // 19 Juni 2026
-const SPAN_START = subtractWorkdays(clampToWeekdayBack(ANCHOR), 80); // generous
+const SEND = clampToWeekdayBack(ANCHOR);        // tepi kanan koordinator
+const MEMBER_END = subtractWorkdays(SEND, 1);   // anggota non-koor: mundur 1 hari kerja
+const SPAN_START = subtractWorkdays(SEND, 80);  // generous
 
 const TEAM_6: StaffingMemberInput[] = [
   { id: "m1", employeeId: "e1", role: "KOOR_UTAMA", isCoordinator: true, allocatedColumns: 9 },
@@ -60,10 +62,11 @@ function byId(members: { id: string; allocatedColumns: number }[]) {
 // ── SPLIT ─────────────────────────────────────────────────────────────────────
 console.log("SPLIT — distributeColumns / rebalanceResidual");
 
-test("distributeColumns(45) default = SARAN 12/9/6/6/6/6 (BUKAN 9/9/8/8/6/5)", () => {
+test("distributeColumns(45) = BAGI RATA 8/8/8/7/7/7 (tanpa bobot peran)", () => {
+  // 45 / 6 = 7.5 → 7 tiap orang + sisa 3 ke 3 teratas (tie-break) = 8/8/8/7/7/7.
   const r = distributeColumns(45, TEAM_6);
-  assert.deepEqual(r.map((x) => x.columns), [12, 9, 6, 6, 6, 6]);
-  assert.equal(r.reduce((s, x) => s + x.columns, 0), 45);
+  assert.deepEqual(r.map((x) => x.columns), [8, 8, 8, 7, 7, 7]);
+  assert.equal(r.reduce((s, x) => s + x.columns, 0), 45);/
 });
 
 test("distributeColumns: dua SPECIALIST setara → 5/5", () => {
@@ -107,18 +110,18 @@ test("computeDelta: planned vs budget = +/-/0", () => {
 // ── PLACE ─────────────────────────────────────────────────────────────────────
 console.log("PLACE — placeBars (mundur dari Send, hari kerja)");
 
-test("placeBars: end = Send (clamp weekday), durasi = N hari kerja, mark koor", () => {
-  const end = clampToWeekdayBack(ANCHOR);
+test("placeBars: koor end=Send, anggota lain end=Send-1 hari kerja, mark koor", () => {
   const ps = placeBars(ANCHOR, TEAM_6);
   for (const p of ps) {
     assert.ok(p.start && p.end, "punya start/end");
-    assert.equal((p.end as Date).getTime(), end.getTime(), "end = Send");
+    const expectedEnd = p.isCoordinator ? SEND : MEMBER_END;
+    assert.equal((p.end as Date).getTime(), expectedEnd.getTime(), p.isCoordinator ? "koor end=Send" : "anggota end=Send-1");
     assert.ok(!isWeekend(p.start as Date) && !isWeekend(p.end as Date), "ujung weekday");
     assert.equal(countWorkdaysInclusive(p.start as Date, p.end as Date), p.allocatedColumns, "durasi=cols");
   }
   const koor = ps.find((p) => p.memberId === "m1");
   assert.ok(koor?.isCoordinator && koor.coordinatorMarkDate, "koor punya mark");
-  assert.equal((koor!.coordinatorMarkDate as Date).getTime(), end.getTime(), "mark = Send");
+  assert.equal((koor!.coordinatorMarkDate as Date).getTime(), SEND.getTime(), "mark = Send");
 });
 
 test("placeBars: anggota 0 kolom → start/end null", () => {
@@ -130,10 +133,10 @@ test("placeBars: anggota 0 kolom → start/end null", () => {
 // ── RESOLVE ────────────────────────────────────────────────────────────────────
 console.log("RESOLVE — resolveCollisions (clamp + spill + add-member + UNRESOLVED)");
 
-// Busy yang menutup 2 hari kerja PALING KIRI dari window N-kolom seseorang.
+// Busy yang menutup 2 hari kerja PALING KIRI dari window N-kolom seorang ANGGOTA
+// (anchor anggota = Send-1 hari kerja). tangga & pipa di tes adalah specialist.
 function leftmostBusy(cols: number): BusyInterval {
-  const end = clampToWeekdayBack(ANCHOR);
-  return { start: subtractWorkdays(end, cols - 1), end: subtractWorkdays(end, cols - 2) };
+  return { start: subtractWorkdays(MEMBER_END, cols - 1), end: subtractWorkdays(MEMBER_END, cols - 2) };
 }
 
 test("studi kasus 45 — tangga bentrok 2 → spill ke pipa (9/9/8/8/4/7)", () => {
@@ -157,9 +160,31 @@ test("studi kasus 45 — tangga bentrok 2 → spill ke pipa (9/9/8/8/4/7)", () =
   assert.equal(detectMemberCollisions(res.placements, { e5: [leftmostBusy(6)] }).length, 0);
 });
 
+test("spill akurat — penampung runway-terbatas tak over-promise (tabrakan tak pindah)", () => {
+  // pipa "kosong di kiri jauh" TAPI runway dari anchor cuma 5 (busy di posisi 6-7).
+  // Sebelum fix: engine pilih pipa (run terpanjang besar) → pipa jadi 7 → kena
+  // busy → tabrakan pindah ke pipa. Setelah fix: pipa spare 0 → overflow ke rekan
+  // free lain → semua penuh.
+  const res = resolveCollisions({
+    budget: 45,
+    anchorDate: ANCHOR,
+    spanStart: SPAN_START,
+    members: TEAM_6,
+    busyByEmployee: {
+      e5: [leftmostBusy(6)], // tangga bentrok 2 → overflow
+      e6: [{ start: subtractWorkdays(MEMBER_END, 6), end: subtractWorkdays(MEMBER_END, 5) }], // pipa runway = 5
+    },
+  });
+  for (const p of res.placements) {
+    assert.equal(p.placedColumns, p.allocatedColumns, `${p.memberId} harus penuh (got ${p.placedColumns}/${p.allocatedColumns})`);
+  }
+  assert.equal(res.unresolvedColumns, 0);
+  const f = byId(res.finalMembers);
+  assert.equal(f["m6"], 5, "pipa tetap 5 (runway penuh, tak menerima spill)");
+});
+
 test("studi kasus 45 — tak ada rekan longgar → TAMBAH anggota general (4 + general 2)", () => {
-  const end = clampToWeekdayBack(ANCHOR);
-  const pipaStart = subtractWorkdays(end, 4); // window pipa 5 hari
+  const pipaStart = subtractWorkdays(MEMBER_END, 4); // window pipa 5 hari (anchor Send-1)
   const res = resolveCollisions({
     budget: 11,
     anchorDate: ANCHOR,
@@ -181,8 +206,7 @@ test("studi kasus 45 — tak ada rekan longgar → TAMBAH anggota general (4 + g
 });
 
 test("UNRESOLVED — pool kosong → 2 kolom tak tertempatkan (tak dibuang, I1 utuh)", () => {
-  const end = clampToWeekdayBack(ANCHOR);
-  const pipaStart = subtractWorkdays(end, 4);
+  const pipaStart = subtractWorkdays(MEMBER_END, 4);
   const res = resolveCollisions({
     budget: 11,
     anchorDate: ANCHOR,
@@ -224,7 +248,7 @@ const SCENARIOS: { name: string; input: Parameters<typeof resolveCollisions>[0] 
     name: "add-member",
     input: {
       budget: 11, anchorDate: ANCHOR, spanStart: SPAN_START, members: [TEAM_6[4], TEAM_6[5]],
-      busyByEmployee: { e5: [leftmostBusy(6)], e6: [{ start: SPAN_START, end: subtractWorkdays(clampToWeekdayBack(ANCHOR), 5) }] },
+      busyByEmployee: { e5: [leftmostBusy(6)], e6: [{ start: SPAN_START, end: subtractWorkdays(MEMBER_END, 5) }] },
       candidatePool: [{ employeeId: "gen1", specialistType: "GENERAL" }],
     },
   },

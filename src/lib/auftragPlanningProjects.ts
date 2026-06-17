@@ -6,6 +6,7 @@ type PrismaLike = PrismaClient | Prisma.TransactionClient;
 type PlanningProject = Project & {
   coordinator: string;
   planningLabel: string;
+  auftragId: string;
 };
 type AuftragForProject = Pick<
   Auftrag,
@@ -68,6 +69,7 @@ function withPlanningLabel(project: Project, auftrag: AuftragForProject): Planni
     ...project,
     coordinator,
     planningLabel: [coordinator, clean(project.code), clean(project.name)].filter(Boolean).join(" - "),
+    auftragId: auftrag.id,
   };
 }
 
