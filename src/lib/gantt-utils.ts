@@ -13,6 +13,17 @@ import {
 } from "date-fns";
 import type { ViewMode, GanttConfig } from "@/types";
 import type { AssignmentWithRelations } from "@/types";
+import {
+  isWeekend,
+  clampToWeekday,
+  addWeekdaysToDate,
+  countWeekdaysSpan,
+  countWeekdays,
+} from "@/lib/workdays";
+
+// Re-export supaya importer lama (GanttHeader, GanttGrid) tetap dapat isWeekend
+// dari "@/lib/gantt-utils". Sumber kebenaran kini di "@/lib/workdays".
+export { isWeekend };
 
 // Day-column defaults chosen so common elements meet WCAG 2.5.8 AA (≥24px
 // clickable) and bar labels don't truncate aggressively:
@@ -200,25 +211,7 @@ export function getTotalDays(config: GanttConfig): number {
 // config.startDate menghasilkan index NEGATIF → bar keluar layar ke kiri
 // (sama seperti perilaku mode non-exclude), bukan menumpuk di x=0.
 
-/** Hitung weekday (Mon-Fri) di interval setengah-terbuka [start, start+span).
- *  `span` jumlah hari kalender (>=0). */
-function countWeekdaysSpan(start: Date, span: number): number {
-  if (span <= 0) return 0;
-  const fullWeeks = Math.floor(span / 7);
-  let count = fullWeeks * 5;
-  for (let i = fullWeeks * 7; i < span; i++) {
-    if (!isWeekend(addDays(start, i))) count++;
-  }
-  return count;
-}
-
-/** Jumlah weekday antara dua tanggal (forward, >=0). Dipakai getTotalWidth dst
- *  yang selalu start<=end. */
-function countWeekdays(start: Date, end: Date): number {
-  const s = startOfDay(start);
-  const e = startOfDay(end);
-  return countWeekdaysSpan(s, differenceInDays(e, s));
-}
+// countWeekdaysSpan & countWeekdays kini diimpor dari "@/lib/workdays".
 
 /** Index kolom weekday dari config.startDate ke `date` — BERTANDA.
  *  >=0 kalau date di/sesudah start, NEGATIF kalau sebelum start. */
@@ -231,17 +224,7 @@ function weekdaysFromStart(date: Date, config: GanttConfig): number {
   return -countWeekdaysSpan(d, -days);
 }
 
-/** Tanggal yang berjarak N weekday dari `start`. N boleh negatif (mundur). */
-function addWeekdaysToDate(start: Date, weekdayCount: number): Date {
-  let d = startOfDay(start);
-  let remaining = Math.abs(weekdayCount);
-  const step = weekdayCount >= 0 ? 1 : -1;
-  while (remaining > 0) {
-    d = addDays(d, step);
-    if (!isWeekend(d)) remaining--;
-  }
-  return d;
-}
+// addWeekdaysToDate kini diimpor dari "@/lib/workdays".
 
 /** Day-granular views treat each day as a single column (just wider in hour view) */
 function isDayGranular(mode: ViewMode): boolean {
@@ -377,9 +360,7 @@ export function getMonthHeaders(config: GanttConfig): { label: string; x: number
   return months;
 }
 
-export function isWeekend(date: Date): boolean {
-  const d = date.getDay(); return d === 0 || d === 6;
-}
+// isWeekend kini diimpor & di-re-export dari "@/lib/workdays" (lihat atas).
 
 /**
  * Lebar gap (px) yang disisipkan di batas minggu saat weekend disembunyikan
@@ -388,18 +369,7 @@ export function isWeekend(date: Date): boolean {
  */
 export const WEEKEND_SPLIT_GAP = 4;
 
-/**
- * Geser tanggal ke hari kerja terdekat.
- *   • edge "start" → maju ke Senin kalau jatuh di weekend
- *   • edge "end"   → mundur ke Jumat kalau jatuh di weekend
- */
-function clampToWeekday(date: Date, edge: "start" | "end"): Date {
-  let d = startOfDay(date);
-  if (!isWeekend(d)) return d;
-  const step = edge === "start" ? 1 : -1;
-  while (isWeekend(d)) d = addDays(d, step);
-  return d;
-}
+// clampToWeekday kini diimpor dari "@/lib/workdays".
 
 /**
  * Hitung geometri bar (x + width) untuk satu assignment, dengan akun ke

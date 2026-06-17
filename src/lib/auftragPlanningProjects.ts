@@ -27,15 +27,26 @@ function clean(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-function isPlaceholderName(value: string | null | undefined): boolean {
+export function isPlaceholderName(value: string | null | undefined): boolean {
   const text = clean(value).toUpperCase();
   return text === "" || text === "-" || text === "?" || text === "N.N." || text === "NN" || text === "TBD" || /^X+$/.test(text);
 }
 
-function coordinatorOf(auftrag: AuftragForProject): string {
+export function coordinatorOf(auftrag: AuftragForProject): string {
   if (!isPlaceholderName(auftrag.coordinatorManual)) return clean(auftrag.coordinatorManual);
   if (!isPlaceholderName(auftrag.coordinator)) return clean(auftrag.coordinator);
   return "";
+}
+
+/** Normalisasi nama untuk pencocokan ke Employee (trim + lowercase). */
+export function normalizeName(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
+/** Ambil Coordinator PERTAMA — field bisa berisi banyak nama
+ *  ("Ajas, Alink, Angga" / "Ajas / Alink"). Pakai yang paling awal. */
+export function firstCoordinator(raw: string): string {
+  return raw.split(/[,/;&]/)[0].trim();
 }
 
 function projectPayloadFromAuftrag(auftrag: AuftragForProject) {

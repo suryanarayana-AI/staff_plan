@@ -37,6 +37,7 @@ model Employee {
   skills          EmployeeSkill[]
   specAssignments ProjectSpecRequirement[]
   leaves          LeaveRecord[]
+  staffingMembers StaffingMember[]
 }
 
 model Project {
@@ -67,6 +68,9 @@ model Assignment {
   // baris (1 per run hari-kerja) yang berbagi splitGroupId yang sama. NULL =
   // assignment tunggal biasa (tidak melewati weekend / belum dipecah).
   splitGroupId String?
+  // Traceability: bar yang dihasilkan apply staffing menunjuk ke baris timnya,
+  // supaya re-apply bisa menghapus bar lama & menelusuri balik untuk re-edit.
+  staffingMemberId String?
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -74,11 +78,13 @@ model Assignment {
   employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
   createdBy User?    @relation("CreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  staffingMember StaffingMember? @relation(fields: [staffingMemberId], references: [id], onDelete: SetNull)
 
   @@index([employeeId])
   @@index([projectId])
   @@index([startDate, endDate])
   @@index([splitGroupId])
+  @@index([staffingMemberId])
 }
 
 // ─── Leave / Izin ────────────────────────────
@@ -305,9 +311,47 @@ model Auftrag {
   updatedAt         DateTime @updatedAt
 
   linkedProject Project? @relation(fields: [linkedProjectId], references: [id], onDelete: SetNull)
+  staffing      ProjectStaffing?
 
   @@index([auftragNr])
   @@index([status])
+}
+
+// ─── Team Staffing & Column Distribution ─────
+// Layer komposisi tim + distribusi kolom (1 per Auftrag). Engine murni-nya di
+// src/lib/staffing.ts. anchorDate = Send (datenFromAsia); collumBudget mirror
+// Auftrag.collum saat dibuat. delta dihitung runtime (TIDAK disimpan).
+model ProjectStaffing {
+  id           String    @id @default(cuid())
+  auftragId    String    @unique
+  anchorDate   DateTime?
+  collumBudget Int       @default(0)
+  status       String    @default("DRAFT") // DRAFT | APPLIED
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  auftrag Auftrag          @relation(fields: [auftragId], references: [id], onDelete: Cascade)
+  members StaffingMember[]
+}
+
+model StaffingMember {
+  id               String   @id @default(cuid())
+  staffingId       String
+  employeeId       String
+  roleName         String   @default("SPECIALIST") // KOOR_UTAMA | KOOR_PEMBANTU | SPECIALIST
+  specialistType   String   @default("")           // ATAP|FENSTER|UMGEBUNG|TANGGA|STAHL|PIPA|LANTAI|GENERAL
+  allocatedColumns Int      @default(0)
+  isCoordinator    Boolean  @default(false)
+  order            Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  staffing    ProjectStaffing @relation(fields: [staffingId], references: [id], onDelete: Cascade)
+  employee    Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  assignments Assignment[]
+
+  @@index([staffingId])
+  @@index([employeeId])
 }
 
 // ─── Career Levels ───────────────────────────

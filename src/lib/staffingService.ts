@@ -1,0 +1,260 @@
+// ─── Jembatan Prisma ↔ engine staffing murni ─────────────────────────────────
+//
+// Memuat data dari DB, memanggil engine murni (src/lib/staffing.ts), dan menulis
+// hasilnya kembali sebagai Assignment. Engine tetap bebas-I/O; semua sentuhan DB
+// ada di sini. Jalur "apply" dibungkus prisma.$transaction (atomik).
+
+import type { Prisma, PrismaClient } from "@prisma/client";
+import {
+  resolveCollisions,
+  placeTeam,
+  type StaffingMemberInput,
+  type BusyInterval,
+  type SpecialistType,
+  type StaffingRole,
+} from "./staffing";
+import { subtractWorkdays } from "./workdays";
+import { ensurePlanningProjectForAuftrag } from "./auftragPlanningProjects";
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+const FULL_DAY_START = 480; // 08:00
+const FULL_DAY_END = 1020; // 17:00
+
+const SPECIALIST_TYPES: SpecialistType[] = [
+  "ATAP", "FENSTER", "UMGEBUNG", "TANGGA", "STAHL", "PIPA", "LANTAI", "GENERAL",
+];
+
+function roleOf(s: string): StaffingRole {
+  return s === "KOOR_UTAMA" || s === "KOOR_PEMBANTU" ? s : "SPECIALIST";
+}
+function specialistTypeOf(s: string): SpecialistType | undefined {
+  return SPECIALIST_TYPES.includes(s as SpecialistType) ? (s as SpecialistType) : undefined;
+}
+
+/** v1: cuti FULL-day (menutup 08:00–17:00) memblokir kolom; cuti sebagian tidak.
+ *  PENDING & APPROVED dihitung; REJECTED tidak (konsisten computeLeaveUsage). */
+function leaveBlocksWorkday(l: { startMinute: number; endMinute: number; status: string }): boolean {
+  if (l.status === "REJECTED") return false;
+  return l.startMinute <= FULL_DAY_START && l.endMinute >= FULL_DAY_END;
+}
+
+/** Occupancy per employee = Assignment lain + cuti full-day (non-rejected).
+ *  excludeStaffingMemberIds: jangan hitung bar yang DIHASILKAN staffing ini
+ *  sendiri (supaya propose/re-apply tidak menabrak dirinya sendiri). */
+export async function buildBusyByEmployee(
+  db: Db,
+  employeeIds: string[],
+  opts?: { excludeStaffingMemberIds?: string[] },
+): Promise<Record<string, BusyInterval[]>> {
+  const out: Record<string, BusyInterval[]> = {};
+  if (employeeIds.length === 0) return out;
+  for (const id of employeeIds) out[id] = [];
+
+  const exclude = opts?.excludeStaffingMemberIds ?? [];
+  const assignments = await db.assignment.findMany({
+    where: {
+      employeeId: { in: employeeIds },
+      ...(exclude.length
+        ? { OR: [{ staffingMemberId: null }, { staffingMemberId: { notIn: exclude } }] }
+        : {}),
+    },
+    select: { employeeId: true, startDate: true, endDate: true },
+  });
+  for (const a of assignments) out[a.employeeId]?.push({ start: a.startDate, end: a.endDate });
+
+  const leaves = await db.leaveRecord.findMany({
+    where: { employeeId: { in: employeeIds }, status: { not: "REJECTED" } },
+    select: { employeeId: true, date: true, startMinute: true, endMinute: true, status: true },
+  });
+  for (const l of leaves) {
+    if (leaveBlocksWorkday(l)) out[l.employeeId]?.push({ start: l.date, end: l.date });
+  }
+  return out;
+}
+
+export interface LoadedStaffing {
+  id: string;
+  auftragId: string;
+  status: string;
+  budget: number;
+  anchorDate: Date | null;
+  spanStart: Date;
+  members: StaffingMemberInput[];
+}
+
+/** Muat staffing + auftrag + member, susun input untuk engine. */
+export async function loadStaffing(db: Db, staffingId: string): Promise<LoadedStaffing | null> {
+  const s = await db.projectStaffing.findUnique({
+    where: { id: staffingId },
+    include: { members: { orderBy: { order: "asc" } }, auftrag: true },
+  });
+  if (!s) return null;
+
+  const anchorDate = s.auftrag.datenFromAsia ?? s.auftrag.datenabgabe ?? null;
+  const spanStart =
+    s.auftrag.datenToAsia ?? (anchorDate ? subtractWorkdays(anchorDate, 200) : new Date(0));
+
+  const members: StaffingMemberInput[] = s.members.map((m) => ({
+    id: m.id,
+    employeeId: m.employeeId,
+    role: roleOf(m.roleName),
+    specialistType: specialistTypeOf(m.specialistType),
+    allocatedColumns: m.allocatedColumns,
+    isCoordinator: m.isCoordinator,
+  }));
+
+  return {
+    id: s.id,
+    auftragId: s.auftragId,
+    status: s.status,
+    budget: s.collumBudget,
+    anchorDate,
+    spanStart,
+    members,
+  };
+}
+
+export interface StaffingProposal {
+  delta: number;
+  unresolvedColumns: number;
+  spills: { fromMemberId: string; toMemberId: string; columns: number }[];
+  addedMembers: { employeeId: string; specialistType: SpecialistType; columns: number }[];
+  placements: {
+    memberId: string;
+    employeeId: string;
+    allocatedColumns: number;
+    placedColumns: number;
+    start: string | null;
+    end: string | null;
+    isCoordinator: boolean;
+    coordinatorMarkDate: string | null;
+  }[];
+  warnings: string[];
+}
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/** Jalankan engine penuh (clamp + spill + add-member + UNRESOLVED) untuk ditampilkan
+ *  ke admin sebagai usulan. Tidak menulis apa pun. */
+export async function proposeStaffing(
+  db: Db,
+  staffingId: string,
+  opts?: { candidatePool?: { employeeId: string; specialistType: SpecialistType }[] },
+): Promise<StaffingProposal | null> {
+  const loaded = await loadStaffing(db, staffingId);
+  if (!loaded) return null;
+  if (!loaded.anchorDate) {
+    return {
+      delta: 0, unresolvedColumns: 0, spills: [], addedMembers: [], placements: [],
+      warnings: ["Tanggal Send (datenFromAsia) & To Customer kosong — set tanggal dulu."],
+    };
+  }
+  const busy = await buildBusyByEmployee(
+    db,
+    loaded.members.map((m) => m.employeeId),
+    { excludeStaffingMemberIds: loaded.members.map((m) => m.id) },
+  );
+  const res = resolveCollisions({
+    budget: loaded.budget,
+    anchorDate: loaded.anchorDate,
+    spanStart: loaded.spanStart,
+    members: loaded.members,
+    busyByEmployee: busy,
+    candidatePool: opts?.candidatePool ?? [],
+  });
+  return {
+    delta: res.delta,
+    unresolvedColumns: res.unresolvedColumns,
+    spills: res.spills,
+    addedMembers: res.addedMembers,
+    placements: res.placements.map((p) => ({
+      memberId: p.memberId,
+      employeeId: p.employeeId,
+      allocatedColumns: p.allocatedColumns,
+      placedColumns: p.placedColumns,
+      start: iso(p.start),
+      end: iso(p.end),
+      isCoordinator: p.isCoordinator,
+      coordinatorMarkDate: iso(p.coordinatorMarkDate),
+    })),
+    warnings: res.warnings,
+  };
+}
+
+export interface ApplyResult {
+  ok: boolean;
+  written: number;
+  unresolvedColumns: number;
+  status: string;
+  warnings: string[];
+}
+
+/** Tulis komposisi tim SAAT INI ke Gantt sebagai Assignment (clamp anti-overlap,
+ *  TANPA spill otomatis — admin menyelesaikan tabrakan di panel lebih dulu).
+ *  Atomik via $transaction; bar lama hasil apply staffing ini dihapus dulu. */
+export async function applyStaffing(
+  prisma: PrismaClient,
+  staffingId: string,
+  opts?: { createdById?: string },
+): Promise<ApplyResult> {
+  const loaded = await loadStaffing(prisma, staffingId);
+  if (!loaded) {
+    return { ok: false, written: 0, unresolvedColumns: 0, status: "DRAFT", warnings: ["Staffing tidak ditemukan."] };
+  }
+  if (!loaded.anchorDate) {
+    return { ok: false, written: 0, unresolvedColumns: 0, status: loaded.status, warnings: ["Tanggal Send & To Customer kosong."] };
+  }
+
+  const auftrag = await prisma.auftrag.findUnique({ where: { id: loaded.auftragId } });
+  if (!auftrag) {
+    return { ok: false, written: 0, unresolvedColumns: 0, status: loaded.status, warnings: ["Auftrag tidak ditemukan."] };
+  }
+  // Jembatan Auftrag → Planning Project (reuse helper yang sudah ada).
+  const project = await ensurePlanningProjectForAuftrag(prisma, auftrag);
+  const projectId = auftrag.linkedProjectId ?? project?.id ?? null;
+  if (!projectId) {
+    return {
+      ok: false, written: 0, unresolvedColumns: 0, status: loaded.status,
+      warnings: ["Tidak bisa membuat Planning Project (status auftrag harus READY/ON_PROCESS)."],
+    };
+  }
+
+  const memberIds = loaded.members.map((m) => m.id);
+  const busy = await buildBusyByEmployee(
+    prisma,
+    loaded.members.map((m) => m.employeeId),
+    { excludeStaffingMemberIds: memberIds },
+  );
+  const placements = placeTeam(loaded.anchorDate, loaded.spanStart, loaded.members, busy);
+
+  let unresolved = 0;
+  for (const p of placements) unresolved += Math.max(0, p.allocatedColumns - p.placedColumns);
+  const toWrite = placements.filter((p) => p.start && p.end && p.placedColumns > 0);
+  const label = auftrag.projektNo || auftrag.auftragNr;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.assignment.deleteMany({ where: { staffingMemberId: { in: memberIds } } });
+    for (const p of toWrite) {
+      await tx.assignment.create({
+        data: {
+          employeeId: p.employeeId,
+          projectId,
+          type: "PROJECT",
+          startDate: p.start as Date,
+          endDate: p.end as Date,
+          notes: `[Staffing] ${label}`,
+          staffingMemberId: p.memberId,
+          createdById: opts?.createdById ?? null,
+        },
+      });
+    }
+    await tx.projectStaffing.update({ where: { id: staffingId }, data: { status: "APPLIED" } });
+  });
+
+  const warnings: string[] = [];
+  if (unresolved > 0) {
+    warnings.push(`${unresolved} kolom tidak tertempatkan (tabrakan tersisa) — selesaikan di panel staffing lalu apply ulang.`);
+  }
+  return { ok: true, written: toWrite.length, unresolvedColumns: unresolved, status: "APPLIED", warnings };
+}

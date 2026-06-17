@@ -1,59 +1,31 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { ensurePlanningProjectForAuftrag } from "@/lib/auftragPlanningProjects";
+import {
+  ensurePlanningProjectForAuftrag,
+  firstCoordinator,
+  normalizeName,
+} from "@/lib/auftragPlanningProjects";
+import { clampToWeekdayBack, subtractWorkdays } from "@/lib/workdays";
 
 // POST /api/planning/generate-from-onprocess
 // Otomatis membuat/memperbarui ganttbar Planning dari auftrag berstatus
 // ON_PROCESS:
 //   • employee  = nama Coordinator auftrag (dicocokkan ke Employee)
 //   • project   = project Planning terkait auftrag (linkedProject)
-//   • end (kanan) = To Customer (datenabgabe)
+//   • end (kanan) = tanggal Send (datenFromAsia); fallback To Customer
+//                   (datenabgabe) kalau Send kosong
 //   • panjang    = COLLUM kolom (nilai tersimpan), dihitung mundur ke kiri
 //                  HANYA hari kerja (Sabtu-Minggu dilewati)
-//   • start (kiri) = (COLLUM − 1) hari kerja sebelum To Customer
+//   • start (kiri) = (COLLUM − 1) hari kerja sebelum anchor
 // Idempoten: kalau sudah ada bar untuk (project, employee) → di-update; else dibuat.
 
-const AUTO_NOTE = "Auto: On Process (To Customer − COLLUM)";
-
-function startOfDayLocal(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-}
-function isWeekend(d: Date): boolean {
-  const w = d.getDay();
-  return w === 0 || w === 6;
-}
-/** Geser ke hari kerja terdekat KE BELAKANG (weekend → Jumat sebelumnya). */
-function clampToWeekdayBack(d: Date): Date {
-  const x = startOfDayLocal(d);
-  while (isWeekend(x)) x.setDate(x.getDate() - 1);
-  return x;
-}
-/** Mundur n HARI KERJA dari `end` (Sabtu-Minggu tidak dihitung). */
-function subtractWorkdays(end: Date, n: number): Date {
-  const x = new Date(end);
-  let remaining = Math.max(0, n);
-  while (remaining > 0) {
-    x.setDate(x.getDate() - 1);
-    if (!isWeekend(x)) remaining--;
-  }
-  return x;
-}
-function norm(s: string | null | undefined): string {
-  return (s ?? "").trim().toLowerCase();
-}
-/** Ambil Coordinator PERTAMA — field bisa berisi banyak nama
- *  ("Ajas, Alink, Angga" / "Ajas / Alink"). Pakai yang paling awal. */
-function firstCoordinator(raw: string): string {
-  return raw.split(/[,/;&]/)[0].trim();
-}
+const AUTO_NOTE = "Auto: On Process (Send − COLLUM)";
 
 export async function POST() {
   const auftraege = await prisma.auftrag.findMany({ where: { status: "ON_PROCESS" } });
   const employees = await prisma.employee.findMany();
   const empByName = new Map<string, string>();
-  for (const e of employees) empByName.set(norm(e.name), e.id);
+  for (const e of employees) empByName.set(normalizeName(e.name), e.id);
 
   const result = {
     created: 0,
@@ -68,13 +40,16 @@ export async function POST() {
       result.skipped.push({ auftrag: label, reason: "tanpa Coordinator" });
       continue;
     }
-    const employeeId = empByName.get(norm(coordName));
+    const employeeId = empByName.get(normalizeName(coordName));
     if (!employeeId) {
       result.skipped.push({ auftrag: label, reason: `Coordinator "${coordName}" tidak cocok dengan employee` });
       continue;
     }
-    if (!a.datenabgabe) {
-      result.skipped.push({ auftrag: label, reason: "To Customer (datenabgabe) kosong" });
+    // Anchor (tepi kanan bar) = tanggal Send (datenFromAsia). Fallback ke
+    // To Customer (datenabgabe) bila Send belum diisi.
+    const anchorDate = a.datenFromAsia ?? a.datenabgabe;
+    if (!anchorDate) {
+      result.skipped.push({ auftrag: label, reason: "tanggal Send (datenFromAsia) & To Customer kosong" });
       continue;
     }
     const collum = a.collum || 0;
@@ -94,7 +69,7 @@ export async function POST() {
       continue;
     }
 
-    const end = clampToWeekdayBack(new Date(a.datenabgabe));
+    const end = clampToWeekdayBack(new Date(anchorDate));
     const start = subtractWorkdays(end, collum - 1);
 
     const existing = await prisma.assignment.findFirst({ where: { projectId, employeeId } });
