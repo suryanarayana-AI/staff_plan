@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import AnchoredPortal from "./AnchoredPortal";
 
 // TableFilters port pattern dari webapp/web/src/components/TableFilters.tsx.
@@ -18,19 +18,28 @@ export type AuftragFilterState = {
   format: string[];
   coordinator: string[];
   docType: string; // "" | "auftrag" | "project_info"
-  // Filter rentang TO BALI (datenToAsia). ISO yyyy-mm-dd; "" = tak dibatasi.
-  // Port webapp TableFilters toBaliFrom/toBaliTo.
-  toBaliFrom: string;
-  toBaliTo: string;
+  dateField: AuftragDateFilterField;
+  dateFrom: string;
+  dateTo: string;
 };
+
+export type AuftragDateFilterField = "datenToAsia" | "datenFromAsia" | "datenabgabe" | "tanggalMulai";
+
+const DATE_FILTER_FIELDS: Array<{ value: AuftragDateFilterField; label: string }> = [
+  { value: "datenToAsia", label: "TO BALI" },
+  { value: "datenFromAsia", label: "SEND" },
+  { value: "datenabgabe", label: "TO CUSTOMER" },
+  { value: "tanggalMulai", label: "TANGGAL MULAI" },
+];
 
 export const EMPTY_AUFTRAG_FILTERS: AuftragFilterState = {
   bereichsleitung: [],
   format: [],
   coordinator: [],
   docType: "",
-  toBaliFrom: "",
-  toBaliTo: "",
+  dateField: "datenFromAsia",
+  dateFrom: "",
+  dateTo: "",
 };
 
 export function isAuftragFiltersActive(f: AuftragFilterState): boolean {
@@ -39,8 +48,8 @@ export function isAuftragFiltersActive(f: AuftragFilterState): boolean {
     f.format.length > 0 ||
     f.coordinator.length > 0 ||
     f.docType !== "" ||
-    f.toBaliFrom !== "" ||
-    f.toBaliTo !== ""
+    f.dateFrom !== "" ||
+    f.dateTo !== ""
   );
 }
 
@@ -176,56 +185,75 @@ function DocTypeContent({
 // ── Date-range popover content (TO BALI) ─────────────────────────────────
 // Port webapp DateRangeContent: draft state, apply saat popover close.
 function DateRangeContent({
-  from, to, onChange,
+  field, from, to, onApply, onClear,
 }: {
+  field: AuftragDateFilterField;
   from: string;
   to: string;
-  onChange: (from: string, to: string) => void;
+  onApply: (field: AuftragDateFilterField, from: string, to: string) => void;
+  onClear: () => void;
 }) {
+  const [draftField, setDraftField] = useState<AuftragDateFilterField>(field);
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
 
-  // Apply draft saat unmount (AnchoredPortal close / klik luar).
-  useEffect(() => {
-    return () => { onChange(draftFrom, draftTo); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftFrom, draftTo]);
-
   return (
     <div
-      className="w-72 rounded-md shadow-xl p-3 space-y-2"
+      className="w-72 rounded-md shadow-xl p-3 space-y-3"
       style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}
     >
-      <div className="text-[10px] uppercase tracking-widest opacity-50 mb-1">
-        Filter TO BALI (range)
+      <div>
+        <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>Date Range Filter</div>
+        <div className="mt-0.5 text-[10px] opacity-50">Filter project berdasarkan rentang tanggal.</div>
       </div>
-      <div className="flex items-center gap-2 text-xs">
-        <span className="w-12 opacity-60">Dari</span>
+      <div className="space-y-1 text-xs">
+        <label className="block text-[10px] uppercase tracking-widest opacity-55">Tanggal yang dicek</label>
+        <select
+          value={draftField}
+          onChange={(e) => setDraftField(e.target.value as AuftragDateFilterField)}
+          className="w-full rounded border px-2 py-1.5 text-xs outline-none"
+          style={{ background: "var(--input-bg)", color: "var(--input-text)", borderColor: "var(--border)" }}
+        >
+          {DATE_FILTER_FIELDS.map((item) => (
+            <option key={item.value} value={item.value}>{item.label}</option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-1 text-xs">
+        <label className="block text-[10px] uppercase tracking-widest opacity-55">From</label>
         <input
           type="date"
           value={draftFrom}
           onChange={(e) => setDraftFrom(e.target.value)}
-          className="flex-1 px-2 py-1 rounded outline-none border"
+          className="w-full rounded border px-2 py-1.5 outline-none"
           style={{ background: "var(--input-bg)", color: "var(--input-text)", borderColor: "var(--border)" }}
         />
       </div>
-      <div className="flex items-center gap-2 text-xs">
-        <span className="w-12 opacity-60">Sampai</span>
+      <div className="space-y-1 text-xs">
+        <label className="block text-[10px] uppercase tracking-widest opacity-55">To</label>
         <input
           type="date"
           value={draftTo}
           onChange={(e) => setDraftTo(e.target.value)}
-          className="flex-1 px-2 py-1 rounded outline-none border"
+          className="w-full rounded border px-2 py-1.5 outline-none"
           style={{ background: "var(--input-bg)", color: "var(--input-text)", borderColor: "var(--border)" }}
         />
       </div>
-      <div className="flex items-center justify-end pt-1 border-t text-[10px]" style={{ borderColor: "var(--border)" }}>
+      <div className="flex items-center justify-end gap-2 border-t pt-2 text-xs" style={{ borderColor: "var(--border)" }}>
         <button
           type="button"
-          onClick={() => { setDraftFrom(""); setDraftTo(""); onChange("", ""); }}
-          className="opacity-60 hover:opacity-100 hover:underline"
+          onClick={onClear}
+          className="rounded px-2.5 py-1.5 opacity-70 transition-opacity hover:opacity-100"
+          style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }}
         >
-          Reset
+          Clear
+        </button>
+        <button
+          type="button"
+          onClick={() => onApply(draftField, draftFrom, draftTo)}
+          className="rounded bg-blue-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-blue-700"
+        >
+          Apply
         </button>
       </div>
     </div>
@@ -233,7 +261,7 @@ function DateRangeContent({
 }
 
 // ── Main TableFilters component ──────────────────────────────────────────
-type ActivePopover = "bereichsleitung" | "format" | "coordinator" | "docType" | "toBali" | "add" | null;
+type ActivePopover = "bereichsleitung" | "format" | "coordinator" | "docType" | "dateRange" | "add" | null;
 
 export default function TableFilters({
   filters,
@@ -253,7 +281,7 @@ export default function TableFilters({
   const formatRef = useRef<HTMLButtonElement>(null);
   const coordRef = useRef<HTMLButtonElement>(null);
   const docTypeRef = useRef<HTMLButtonElement>(null);
-  const toBaliRef = useRef<HTMLButtonElement>(null);
+  const dateRangeRef = useRef<HTMLButtonElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
 
   function update<K extends keyof AuftragFilterState>(key: K, value: AuftragFilterState[K]) {
@@ -272,7 +300,6 @@ export default function TableFilters({
   if (filters.format.length === 0)          availableToAdd.push({ key: "format",          label: "Format" });
   if (filters.coordinator.length === 0)     availableToAdd.push({ key: "coordinator",     label: "Coordinator" });
   if (filters.docType === "")               availableToAdd.push({ key: "docType",         label: "Jenis Dokumen" });
-  if (filters.toBaliFrom === "" && filters.toBaliTo === "") availableToAdd.push({ key: "toBali", label: "TO BALI (range)" });
 
   // Helper render pill — DRY karena semua pill share style
   function pill({
@@ -313,6 +340,7 @@ export default function TableFilters({
     auftrag: "Auftrag",
     project_info: "Project Info",
   };
+  const dateFieldLabel = DATE_FILTER_FIELDS.find((item) => item.value === filters.dateField)?.label ?? "DATE";
 
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
@@ -365,15 +393,26 @@ export default function TableFilters({
           onClear: () => update("docType", ""),
         })}
 
-      {/* Pill: TO BALI range */}
-      {(filters.toBaliFrom !== "" || filters.toBaliTo !== "") &&
+      {/* Pill: Date range */}
+      {(filters.dateFrom !== "" || filters.dateTo !== "") ? (
         pill({
-          refAttr: toBaliRef,
-          label: "TO BALI",
-          valueText: `${filters.toBaliFrom || "…"} – ${filters.toBaliTo || "…"}`,
-          onOpen: () => setActive(active === "toBali" ? null : "toBali"),
-          onClear: () => onChange({ ...filters, toBaliFrom: "", toBaliTo: "" }),
-        })}
+          refAttr: dateRangeRef,
+          label: dateFieldLabel,
+          valueText: `${filters.dateFrom || "..."} - ${filters.dateTo || "..."}`,
+          onOpen: () => setActive(active === "dateRange" ? null : "dateRange"),
+          onClear: () => onChange({ ...filters, dateFrom: "", dateTo: "" }),
+        })
+      ) : (
+        <button
+          ref={dateRangeRef}
+          type="button"
+          onClick={() => setActive(active === "dateRange" ? null : "dateRange")}
+          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-full border border-dashed opacity-70 hover:opacity-100 hover:border-blue-500/60 transition-all"
+          style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
+        >
+          <span>Date Filter</span>
+        </button>
+      )}
 
       {/* "+ Tambah filter" */}
       {availableToAdd.length > 0 && (
@@ -455,15 +494,23 @@ export default function TableFilters({
         </AnchoredPortal>
       )}
 
-      {active === "toBali" && (
+      {active === "dateRange" && (
         <AnchoredPortal
-          anchorRef={(filters.toBaliFrom || filters.toBaliTo) ? toBaliRef : addRef}
+          anchorRef={dateRangeRef}
           onClose={() => setActive(null)}
         >
           <DateRangeContent
-            from={filters.toBaliFrom}
-            to={filters.toBaliTo}
-            onChange={(from, to) => onChange({ ...filters, toBaliFrom: from, toBaliTo: to })}
+            field={filters.dateField}
+            from={filters.dateFrom}
+            to={filters.dateTo}
+            onApply={(field, from, to) => {
+              onChange({ ...filters, dateField: field, dateFrom: from, dateTo: to });
+              setActive(null);
+            }}
+            onClear={() => {
+              onChange({ ...filters, dateFrom: "", dateTo: "" });
+              setActive(null);
+            }}
           />
         </AnchoredPortal>
       )}

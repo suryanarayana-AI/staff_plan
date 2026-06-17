@@ -17,6 +17,7 @@ import {
   sortStorageKey,
   isSortable,
   getColumnType,
+  getSpareRegisterDays,
 } from "@/lib/auftragSort";
 import { columnsForStatus, STICKY_KEYS, type Col } from "@/lib/auftragColumns";
 import { copyRowsForExcel, type CopyRow } from "@/lib/clipboardCopy";
@@ -567,14 +568,13 @@ export default function AuftraegePage() {
     if (filters.docType) {
       list = list.filter((a) => (a.docType || "auftrag") === filters.docType);
     }
-    // Filter rentang TO BALI (datenToAsia). toBaliFrom/To = ISO yyyy-mm-dd.
-    // Baris tanpa datenToAsia di-exclude saat range aktif (sama dengan webapp).
-    if (filters.toBaliFrom || filters.toBaliTo) {
-      const fromMs = filters.toBaliFrom ? new Date(filters.toBaliFrom + "T00:00:00").getTime() : null;
-      const toMs   = filters.toBaliTo   ? new Date(filters.toBaliTo   + "T23:59:59").getTime() : null;
+    if (filters.dateFrom || filters.dateTo) {
+      const fromMs = filters.dateFrom ? new Date(filters.dateFrom + "T00:00:00").getTime() : null;
+      const toMs = filters.dateTo ? new Date(filters.dateTo + "T23:59:59").getTime() : null;
       list = list.filter((a) => {
-        if (!a.datenToAsia) return false;
-        const t = new Date(a.datenToAsia).getTime();
+        const value = a[filters.dateField];
+        if (!value) return false;
+        const t = new Date(value).getTime();
         if (isNaN(t)) return false;
         if (fromMs !== null && t < fromMs) return false;
         if (toMs !== null && t > toMs) return false;
@@ -665,6 +665,7 @@ export default function AuftraegePage() {
   // string→string; empty→null (di-handle empties-last oleh DataTable). Setara
   // compareAuftrag.
   const sortValueOf = useCallback((col: Col, a: Auftrag): string | number | Date | null => {
+    if (String(col.key) === "spareRegister") return getSpareRegisterDays(a);
     const v = (a as unknown as Record<string, unknown>)[String(col.key)];
     if (v === null || v === undefined || v === "") return null;
     const t = getColumnType(String(col.key));
@@ -855,6 +856,25 @@ export default function AuftraegePage() {
             {fmtDate(a.completedAt)}
           </span>
         ) : <span className="font-mono text-xs" style={{ color: "var(--text-disabled)" }}>–</span> };
+      }
+      if (key === "spareRegister") {
+        return {
+          ...common,
+          align: "right",
+          cell: (a) => {
+            const days = getSpareRegisterDays(a);
+            if (days === null) return <span style={{ color: "var(--text-disabled)" }}>-</span>;
+            return (
+              <span
+                className={`font-mono text-xs font-semibold ${days < 0 ? "text-red-600 dark:text-red-400" : ""}`}
+                style={days < 0 ? undefined : { color: "var(--text-secondary)" }}
+                title="TO BALI - TANGGAL MULAI"
+              >
+                {days} hari
+              </span>
+            );
+          },
+        };
       }
       // Generic by type
       const align: "left" | "center" | "right" = col.type === "number" ? "right" : (col.type === "date" || col.type === "boolean") ? "center" : "left";
