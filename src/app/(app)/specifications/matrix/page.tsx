@@ -359,7 +359,7 @@ export default function MatrixPage() {
         <div>
           <h1 className="text-lg font-bold text-primary">SPECIALIST LIST</h1>
           <p className="text-xs text-muted">
-            {employees.length} employees · {isAllTab ? "All tab is view-only" : "Click cell to rate, right-click for manual input"}
+            {employees.length} employees - Specialist matrix overview
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -497,25 +497,6 @@ export default function MatrixPage() {
             </button>
           </div>
         </div>
-      </div>
-
-      {/* TABS */}
-      <div className="flex items-center gap-1 px-5 py-1 shrink-0 overflow-x-auto"
-        style={{ borderBottom: "1px solid var(--border)", background: "var(--bg-sidebar)" }}>
-        {TAB_GROUPS.slice(0, 1).map((tab, i) => (
-          <button key={i} onClick={() => { setActiveTab(0); setSortConfig(null); }}
-            className="px-3 py-2 text-xs font-medium rounded-t-lg whitespace-nowrap transition-colors"
-            style={activeTab === 0
-              ? { background: "var(--nav-active-bg)", color: "var(--nav-active-text)", borderBottom: "2px solid var(--nav-active-text)" }
-              : { color: "var(--text-muted)" }
-            }
-            onMouseEnter={e => { if (activeTab !== 0) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
-            onMouseLeave={e => { if (activeTab !== 0) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
-          >
-            {tab.label}
-            <span className="ml-1 text-[10px] text-muted">{tab.groups.flatMap((g) => g.cols).length}</span>
-          </button>
-        ))}
       </div>
 
       {error && <div className="mx-5 mt-2 rounded-lg border border-red-200 dark:border-red-800/50 bg-red-100 dark:bg-red-950/80 px-3 py-2 text-sm text-red-700 dark:text-red-300">{error}</div>}
