@@ -15,6 +15,8 @@ export type Project = {
   color: string;
   coordinator?: string;
   planningLabel?: string;
+  /** Auftrag terkait (untuk planning projects) — dipakai membuka panel Staffing. */
+  auftragId?: string;
 };
 
 export type DeadlineMark = "" | "ON_TIME" | "LATE_SEND" | "OVER_CUSTOMER";
@@ -182,6 +184,7 @@ export type StaffingProposal = {
   unresolvedColumns: number;
   spills: { fromMemberId: string; toMemberId: string; columns: number }[];
   addedMembers: { employeeId: string; specialistType: SpecialistType; columns: number }[];
+  candidates: { employeeId: string; specialistType: SpecialistType }[];
   placements: {
     memberId: string;
     employeeId: string;

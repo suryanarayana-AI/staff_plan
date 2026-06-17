@@ -15,6 +15,7 @@ type Props = {
   onAddAssignment: () => void;
   onAddLeave: () => void;
   onGenerateFromOnProcess: () => void;
+  onPlanStaffing: (auftragId: string, title: string) => void;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
@@ -49,7 +50,7 @@ const hoverOut = (e: React.MouseEvent) => {
 export default function GanttToolbar({
   viewMode, config, onViewModeChange,
   onZoomIn, onZoomOut, canZoomIn, canZoomOut,
-  onAddAssignment, onAddLeave, onGenerateFromOnProcess,
+  onAddAssignment, onAddLeave, onGenerateFromOnProcess, onPlanStaffing,
   onPrev, onNext, onToday,
   canUndo, canRedo, onUndo, onRedo,
   filterEmployeeId, filterProjectId,
@@ -61,9 +62,11 @@ export default function GanttToolbar({
   const [weekendMenuOpen, setWeekendMenuOpen] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [staffMenuOpen, setStaffMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLDivElement>(null);
+  const staffMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!weekendMenuOpen) return;
@@ -95,6 +98,19 @@ export default function GanttToolbar({
     document.addEventListener("keydown", keyHandler);
     return () => { document.removeEventListener("mousedown", handler); document.removeEventListener("keydown", keyHandler); };
   }, [legendOpen]);
+
+  useEffect(() => {
+    if (!staffMenuOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (staffMenuRef.current && !staffMenuRef.current.contains(e.target as Node)) setStaffMenuOpen(false);
+    };
+    const keyHandler = (e: KeyboardEvent) => { if (e.key === "Escape") setStaffMenuOpen(false); };
+    document.addEventListener("mousedown", handler);
+    document.addEventListener("keydown", keyHandler);
+    return () => { document.removeEventListener("mousedown", handler); document.removeEventListener("keydown", keyHandler); };
+  }, [staffMenuOpen]);
+
+  const staffingProjects = projects.filter((p) => p.auftragId);
 
   const isDayView = viewMode === "day" || viewMode === "hour";
   const hasActiveFilters = !!filterEmployeeId || !!filterProjectId;
@@ -381,6 +397,51 @@ export default function GanttToolbar({
       </div>
 
       <div className="flex-1" />
+
+      {/* Plan Tim (Staffing) — pilih project lalu buka panel */}
+      <div className="relative mr-1.5" ref={staffMenuRef}>
+        <button onClick={() => setStaffMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={staffMenuOpen}
+          className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition-colors"
+          style={staffMenuOpen
+            ? { border: "1px solid #93c5fd", background: "var(--nav-active-bg)", color: "var(--nav-active-text)" }
+            : { border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--text-secondary)" }}
+          onMouseEnter={(e) => { if (!staffMenuOpen) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+          onMouseLeave={(e) => { if (!staffMenuOpen) (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-elevated)"; }}
+          title="Rencanakan tim & distribusi kolom untuk sebuah project"
+        >
+          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 19v-2a3 3 0 013-3M20 19v-2a3 3 0 00-3-3M9 9a3 3 0 106 0 3 3 0 00-6 0z" />
+          </svg>
+          Plan Tim
+          <svg className={`h-3 w-3 transition-transform ${staffMenuOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+          </svg>
+        </button>
+
+        {staffMenuOpen && (
+          <div role="menu" className="absolute right-0 top-full mt-1.5 z-50 w-72 max-h-80 overflow-auto rounded-xl py-1 shadow-xl" style={dropdownStyle}>
+            <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-widest" style={{ color: "var(--text-muted)" }}>
+              Pilih project untuk staffing
+            </div>
+            {staffingProjects.length === 0 && (
+              <div className="px-3 py-3 text-xs" style={{ color: "var(--text-muted)" }}>
+                Belum ada project Planning (status READY / On Process).
+              </div>
+            )}
+            {staffingProjects.map((p) => (
+              <button key={p.id} role="menuitem"
+                onClick={() => { setStaffMenuOpen(false); onPlanStaffing(p.auftragId as string, projectDisplayName(p)); }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors"
+                style={{ color: "var(--text-secondary)" }}
+                onMouseEnter={hoverIn} onMouseLeave={hoverOut}
+              >
+                <span className="h-2 w-2 rounded-full shrink-0" style={{ background: p.color || "#3b82f6" }} />
+                <span className="truncate">{projectDisplayName(p)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Add split-button */}
       <div ref={addMenuRef} className="relative flex items-stretch">

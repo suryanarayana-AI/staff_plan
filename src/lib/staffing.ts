@@ -32,19 +32,6 @@ export type StaffingRole = "KOOR_UTAMA" | "KOOR_PEMBANTU" | "SPECIALIST";
 export type SpecialistType =
   | "ATAP" | "FENSTER" | "UMGEBUNG" | "TANGGA" | "STAHL" | "PIPA" | "LANTAI" | "GENERAL";
 
-/** Bobot default per peran untuk SARAN awal SPLIT (koor porsi lebih besar). */
-export const DEFAULT_ROLE_WEIGHTS: Record<StaffingRole, number> = {
-  KOOR_UTAMA: 2.0,
-  KOOR_PEMBANTU: 1.5,
-  SPECIALIST: 1.0,
-};
-
-const ROLE_PRIORITY: Record<StaffingRole, number> = {
-  KOOR_UTAMA: 0,
-  KOOR_PEMBANTU: 1,
-  SPECIALIST: 2,
-};
-
 export interface BusyInterval {
   /** Inklusif, granularitas hari. */
   start: Date;
@@ -72,90 +59,6 @@ export interface Placement {
   isCoordinator: boolean;
   /** Tanggal tanda "x" koordinator (= Send, bila isCoordinator). */
   coordinatorMarkDate: Date | null;
-}
-
-// ── SPLIT: largest-remainder (Hamilton) apportionment ─────────────────────────
-
-interface WeightedMember {
-  id: string;
-  role: StaffingRole;
-  weight?: number;
-}
-
-function weightOf(m: WeightedMember, weights: Record<StaffingRole, number>): number {
-  return m.weight ?? weights[m.role] ?? 1;
-}
-
-/**
- * Bagi `budget` kolom ke anggota memakai largest-remainder berbasis bobot peran.
- * Hasil dijamin BERJUMLAH PERSIS `budget` (bila ada anggota & budget >= 0).
- * Ini SARAN AWAL — admin boleh meng-edit, lalu pakai rebalanceResidual.
- */
-export function distributeColumns(
-  budget: number,
-  members: WeightedMember[],
-  opts?: { roleWeights?: Record<StaffingRole, number> },
-): { id: string; columns: number }[] {
-  const weights = opts?.roleWeights ?? DEFAULT_ROLE_WEIGHTS;
-  const b = Math.max(0, Math.floor(budget));
-  if (members.length === 0) return [];
-  if (b === 0) return members.map((m) => ({ id: m.id, columns: 0 }));
-
-  const totalWeight = members.reduce((s, m) => s + weightOf(m, weights), 0);
-  if (totalWeight <= 0) {
-    // Tanpa bobot bermakna → bagi rata via largest-remainder bobot 1.
-    return distributeColumns(b, members.map((m) => ({ ...m, weight: 1 })), opts);
-  }
-
-  const rows = members.map((m) => {
-    const ideal = (b * weightOf(m, weights)) / totalWeight;
-    const floor = Math.floor(ideal);
-    return { id: m.id, role: m.role, columns: floor, frac: ideal - floor };
-  });
-
-  let remainder = b - rows.reduce((s, r) => s + r.columns, 0);
-  const order = [...rows].sort(
-    (x, y) =>
-      y.frac - x.frac ||
-      ROLE_PRIORITY[x.role] - ROLE_PRIORITY[y.role] ||
-      (x.id < y.id ? -1 : x.id > y.id ? 1 : 0),
-  );
-  for (let i = 0; i < order.length && remainder > 0; i++, remainder--) {
-    order[i].columns += 1;
-  }
-  return rows.map((r) => ({ id: r.id, columns: r.columns }));
-}
-
-interface ResidualMember extends WeightedMember {
-  locked?: boolean;
-  columns?: number;
-}
-
-/**
- * Setelah admin mengunci sebagian angka, sebar SISA (budget - jumlah terkunci)
- * ke anggota yang belum terkunci via largest-remainder. Menjaga jumlah eksak.
- * Bila sisa <= 0, anggota tak-terkunci diberi 0 (angka terkunci tidak dipotong;
- * over-budget yang disengaja admin tampil sebagai delta +n).
- */
-export function rebalanceResidual(
-  budget: number,
-  members: ResidualMember[],
-  opts?: { roleWeights?: Record<StaffingRole, number> },
-): { id: string; columns: number }[] {
-  const lockedSum = members
-    .filter((m) => m.locked)
-    .reduce((s, m) => s + Math.max(0, m.columns ?? 0), 0);
-  const unlocked = members.filter((m) => !m.locked);
-  const residual = Math.max(0, Math.floor(budget) - lockedSum);
-
-  const dist = new Map(
-    distributeColumns(residual, unlocked, opts).map((d) => [d.id, d.columns]),
-  );
-  return members.map((m) =>
-    m.locked
-      ? { id: m.id, columns: Math.max(0, m.columns ?? 0) }
-      : { id: m.id, columns: dist.get(m.id) ?? 0 },
-  );
 }
 
 /** delta = jumlah kolom yang DIRENCANAKAN admin - budget. (+n over / -n under). */
@@ -231,9 +134,33 @@ function placeMember(
   return { placed: bestLen, start: days[bestStart], end: days[bestStart + bestLen - 1] };
 }
 
-/** Run bebas terpanjang yang bisa ditempati employee ini dalam [spanStart, Send]. */
-function maxPlaceable(anchorEnd: Date, spanStart: Date, busy: BusyInterval[]): number {
-  return placeMember(100000, anchorEnd, spanStart, busy).placed;
+/** Kapasitas pertumbuhan bar yang KONSISTEN dengan placeMember: jumlah hari kerja
+ *  bebas BERUNTUN mulai dari anchor (Send / Send-1) mundur ke kiri sampai ketemu
+ *  hari sibuk pertama (atau spanStart). Inilah berapa kolom yang benar-benar bisa
+ *  ditempatkan PENUH di posisi nyata bar — beda dengan "run terpanjang di mana
+ *  saja" yang dulu bikin spill over-promise lalu tabrakan pindah ke rekan. */
+function freeRunwayFromAnchor(anchorEnd: Date, spanStart: Date, busy: BusyInterval[]): number {
+  let cur = clampToWeekdayBack(anchorEnd);
+  const floor = startOfDay(spanStart).getTime();
+  let count = 0;
+  let guard = 0;
+  while (guard < 100000) {
+    guard++;
+    if (dayTs(cur) < floor) break;
+    if (dayBusy(cur, busy)) break; // hari sibuk pertama → runway berhenti
+    count++;
+    cur = subtractWorkdays(cur, 1);
+  }
+  return count;
+}
+
+/** Tepi kanan (end) bar per anggota:
+ *  - KOORDINATOR berakhir TEPAT di tanggal Send (dia terakhir — cek project dulu).
+ *  - Anggota lain MUNDUR 1 hari kerja dari Send (harus selesai sebelum koor kumpul).
+ */
+function memberAnchorEnd(anchorDate: Date, isCoordinator: boolean | undefined): Date {
+  const send = clampToWeekdayBack(anchorDate);
+  return isCoordinator ? send : subtractWorkdays(send, 1);
 }
 
 // ── PLACE: penempatan naif (tanpa clamp) untuk Stage 2 ────────────────────────
@@ -244,7 +171,7 @@ function maxPlaceable(anchorEnd: Date, spanStart: Date, busy: BusyInterval[]): n
  * berguna untuk preview "happy path".
  */
 export function placeBars(anchorDate: Date, members: StaffingMemberInput[]): Placement[] {
-  const end = clampToWeekdayBack(anchorDate);
+  const sendEnd = clampToWeekdayBack(anchorDate);
   return members.map((m) => {
     const cols = Math.max(0, m.allocatedColumns ?? 0);
     if (cols <= 0) {
@@ -253,12 +180,13 @@ export function placeBars(anchorDate: Date, members: StaffingMemberInput[]): Pla
         start: null, end: null, isCoordinator: !!m.isCoordinator, coordinatorMarkDate: null,
       };
     }
+    const end = memberAnchorEnd(anchorDate, m.isCoordinator); // koor=Send, lain=Send-1
     const start = subtractWorkdays(end, cols - 1);
     return {
       memberId: m.id, employeeId: m.employeeId, allocatedColumns: cols, placedColumns: cols,
       start, end,
       isCoordinator: !!m.isCoordinator,
-      coordinatorMarkDate: m.isCoordinator ? end : null,
+      coordinatorMarkDate: m.isCoordinator ? sendEnd : null,
     };
   });
 }
@@ -275,10 +203,11 @@ export function placeTeam(
   members: StaffingMemberInput[],
   busyByEmployee: Record<string, BusyInterval[]>,
 ): Placement[] {
-  const anchorEnd = clampToWeekdayBack(anchorDate);
+  const sendEnd = clampToWeekdayBack(anchorDate);
   return members.map((m) => {
     const cols = Math.max(0, m.allocatedColumns ?? 0);
-    const r = placeMember(cols, anchorEnd, spanStart, busyByEmployee[m.employeeId] ?? []);
+    const end = memberAnchorEnd(anchorDate, m.isCoordinator); // koor=Send, lain=Send-1
+    const r = placeMember(cols, end, spanStart, busyByEmployee[m.employeeId] ?? []);
     return {
       memberId: m.id,
       employeeId: m.employeeId,
@@ -287,7 +216,7 @@ export function placeTeam(
       start: r.start,
       end: r.end,
       isCoordinator: !!m.isCoordinator,
-      coordinatorMarkDate: m.isCoordinator && r.end ? anchorEnd : null,
+      coordinatorMarkDate: m.isCoordinator && r.end ? sendEnd : null,
     };
   });
 }
@@ -365,11 +294,11 @@ function pickCandidate(
  */
 export function resolveCollisions(input: ResolveInput): ResolveResult {
   const { anchorDate, spanStart, members, busyByEmployee, candidatePool = [], budget } = input;
-  const anchorEnd = clampToWeekdayBack(anchorDate);
+  const sendEnd = clampToWeekdayBack(anchorDate); // tepi kanan koordinator (Send)
   const busyOf = (empId: string) => busyByEmployee[empId] ?? [];
   const warnings: string[] = [];
 
-  if (dayTs(anchorEnd) < dayTs(spanStart)) {
+  if (dayTs(sendEnd) < dayTs(spanStart)) {
     warnings.push("Infeasible: tanggal Send jatuh sebelum spanStart (deadline tidak mungkin).");
   }
 
@@ -388,7 +317,7 @@ export function resolveCollisions(input: ResolveInput): ResolveResult {
   const overflows: Over[] = [];
   for (const m of members) {
     const cols = alloc.get(m.id) as number;
-    const r = placeMember(cols, anchorEnd, spanStart, busyOf(m.employeeId));
+    const r = placeMember(cols, memberAnchorEnd(anchorDate, m.isCoordinator), spanStart, busyOf(m.employeeId));
     if (r.placed < cols) {
       overflows.push({ memberId: m.id, specialistType: m.specialistType, columns: cols - r.placed });
       alloc.set(m.id, r.placed);
@@ -416,7 +345,7 @@ export function resolveCollisions(input: ResolveInput): ResolveResult {
         .filter((a) => a.id !== ov.memberId)
         .map((a) => {
           const cur = alloc.get(a.id) as number;
-          const spare = Math.max(0, maxPlaceable(anchorEnd, spanStart, busyOf(a.employeeId)) - cur);
+          const spare = Math.max(0, freeRunwayFromAnchor(memberAnchorEnd(anchorDate, a.isCoordinator), spanStart, busyOf(a.employeeId)) - cur);
           const sameType =
             a.specialistType && ov.specialistType && a.specialistType === ov.specialistType ? 0 : 1;
           return { id: a.id, cur, spare, sameType };
@@ -436,7 +365,7 @@ export function resolveCollisions(input: ResolveInput): ResolveResult {
       // (b) Tak ada rekan → usul anggota baru dari pool.
       const cand = pickCandidate(candidatePool, ov.specialistType, usedPoolEmp);
       if (cand) {
-        const cap = maxPlaceable(anchorEnd, spanStart, busyOf(cand.employeeId));
+        const cap = freeRunwayFromAnchor(memberAnchorEnd(anchorDate, false), spanStart, busyOf(cand.employeeId));
         const take = Math.min(remaining, cap);
         if (take > 0) {
           usedPoolEmp.add(cand.employeeId);
@@ -474,7 +403,7 @@ export function resolveCollisions(input: ResolveInput): ResolveResult {
   }
 
   const placements: Placement[] = finalMembers.map((m) => {
-    const r = placeMember(m.allocatedColumns, anchorEnd, spanStart, busyOf(m.employeeId));
+    const r = placeMember(m.allocatedColumns, memberAnchorEnd(anchorDate, m.isCoordinator), spanStart, busyOf(m.employeeId));
     return {
       memberId: m.id,
       employeeId: m.employeeId,
@@ -483,7 +412,7 @@ export function resolveCollisions(input: ResolveInput): ResolveResult {
       start: r.start,
       end: r.end,
       isCoordinator: !!m.isCoordinator,
-      coordinatorMarkDate: m.isCoordinator && r.end ? clampToWeekdayBack(anchorDate) : null,
+      coordinatorMarkDate: m.isCoordinator && r.end ? sendEnd : null,
     };
   });
 

@@ -77,11 +77,10 @@ type Props = {
   onCopyExcel: (ids: string[]) => void;
   onDelete: (ids: string[]) => void;
   onClose: () => void;
-  onStaffing?: (id: string) => void;
 };
 
 export default function AuftragContextMenu({
-  menu, currentStatus, onMove, onEdit, onCopyExcel, onDelete, onClose, onStaffing,
+  menu, currentStatus, onMove, onEdit, onCopyExcel, onDelete, onClose,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const isMulti = menu.targetIds.length > 1;
@@ -183,19 +182,6 @@ export default function AuftragContextMenu({
             <path d="M8.5 1.5l2 2L4 10H2v-2L8.5 1.5z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
           Edit project
-        </button>
-      )}
-
-      {/* Plan Tim (Staffing) — hanya single-row */}
-      {!isMulti && onStaffing && (
-        <button
-          onClick={() => { onStaffing(menu.clickedId); onClose(); }}
-          className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 hover:bg-[var(--nav-hover-bg)] transition-colors"
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0 opacity-70">
-            <path d="M2 9.5V8a2 2 0 012-2M10 9.5V8a2 2 0 00-2-2M6 5.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-          Plan Tim (Staffing)
         </button>
       )}
 

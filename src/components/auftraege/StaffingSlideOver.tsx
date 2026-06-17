@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { format } from "date-fns";
 import type {
-  Auftrag,
   Employee,
   ProjectStaffing,
   StaffingProposal,
   StaffingRole,
   SpecialistType,
 } from "@/types";
-import { distributeColumns, computeDelta } from "@/lib/staffing";
+import { computeDelta } from "@/lib/staffing";
 
 // Panel Team Staffing & Column Distribution — clone chrome AuftragSlideOver
 // (backdrop, slide-in kanan, Esc, scroll-lock, card, aksen biru). Menampilkan
@@ -46,7 +45,8 @@ type EditMember = {
 };
 
 type Props = {
-  auftrag: Auftrag | null;
+  auftragId: string | null;
+  title?: string;
   onClose: () => void;
   onApplied?: () => void;
 };
@@ -65,7 +65,7 @@ function fmt(d: string | null): string {
   return Number.isNaN(date.getTime()) ? "—" : format(date, "dd.MM");
 }
 
-export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props) {
+export default function StaffingSlideOver({ auftragId, title, onClose, onApplied }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -77,7 +77,7 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
   const [pending, startTransition] = useTransition();
   const [applying, setApplying] = useState(false);
 
-  const budget = staffing?.collumBudget ?? auftrag?.collum ?? 0;
+  const budget = staffing?.collumBudget ?? 0;
   const planned = members.reduce((s, m) => s + (m.allocatedColumns || 0), 0);
   const delta = computeDelta(members.map((m) => ({ allocatedColumns: m.allocatedColumns })), budget);
 
@@ -102,14 +102,14 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
 
   // Load staffing + proposal saat panel dibuka.
   useEffect(() => {
-    if (!auftrag) return;
+    if (!auftragId) return;
     let alive = true;
     setLoading(true);
     setError(null);
     (async () => {
       try {
         const [sRes, eRes] = await Promise.all([
-          fetch(`/api/staffing?auftragId=${encodeURIComponent(auftrag.id)}`),
+          fetch(`/api/staffing?auftragId=${encodeURIComponent(auftragId)}`),
           fetch("/api/employees"),
         ]);
         if (!sRes.ok) throw new Error(`Gagal memuat staffing (HTTP ${sRes.status})`);
@@ -130,11 +130,11 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
     return () => {
       alive = false;
     };
-  }, [auftrag, toEdit]);
+  }, [auftragId, toEdit]);
 
   // Esc tutup + scroll lock (sama pola AuftragSlideOver).
   useEffect(() => {
-    if (!auftrag) return;
+    if (!auftragId) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !pending && !applying) onClose();
     };
@@ -145,9 +145,9 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
       document.removeEventListener("keydown", handler);
       document.body.style.overflow = prev;
     };
-  }, [auftrag, onClose, pending, applying]);
+  }, [auftragId, onClose, pending, applying]);
 
-  if (!auftrag) return null;
+  if (!auftragId) return null;
 
   function patchMember(idx: number, patch: Partial<EditMember>) {
     setMembers((list) => list.map((m, i) => (i === idx ? { ...m, ...patch } : m)));
@@ -174,14 +174,15 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
     setDirty(true);
   }
 
-  // Auto-bagi kolom (largest-remainder) — SARAN awal, admin boleh ubah.
+  // Bagi rata: budget dibagi RATA ke semua anggota sebagai TITIK AWAL yang
+  // prediktabel (mis. 45 → 8/8/8/7/7/7). Admin lalu sesuaikan manual sesuai
+  // project di kiri; engine tetap mendeteksi & menyarankan saat tabrakan.
   function autoDistribute() {
-    if (members.length === 0) return;
-    const dist = distributeColumns(
-      budget,
-      members.map((m, i) => ({ id: String(i), role: m.roleName })),
-    );
-    setMembers((list) => list.map((m, i) => ({ ...m, allocatedColumns: dist[i]?.columns ?? 0 })));
+    const n = members.length;
+    if (n === 0) return;
+    const base = Math.floor(budget / n);
+    const rem = budget - base * n; // `rem` anggota pertama dapat +1
+    setMembers((list) => list.map((m, i) => ({ ...m, allocatedColumns: base + (i < rem ? 1 : 0) })));
     setDirty(true);
   }
 
@@ -277,6 +278,8 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
   const deltaText = delta === 0 ? "0" : delta > 0 ? `+${delta}` : `${delta}`;
   const usedEmpIds = new Set(members.map((m) => m.employeeId));
   const availableEmps = employees.filter((e) => !usedEmpIds.has(e.id) && e.status === "ACTIVE");
+  // Tipe specialist terderivasi dari skill (dari proposal.candidates) untuk hint picker.
+  const candTypeById = new Map((proposal?.candidates ?? []).map((c) => [c.employeeId, c.specialistType]));
 
   return (
     <>
@@ -293,9 +296,7 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-widest opacity-50">Team Staffing & Column Distribution</div>
             <div className="text-sm font-medium truncate">
-              <span className="font-mono opacity-70">{auftrag.auftragNr || "-"}</span>
-              <span className="mx-2 opacity-30">·</span>
-              <span>{auftrag.projektname || "-"}</span>
+              <span>{title || "Project"}</span>
             </div>
           </div>
           <button
@@ -326,7 +327,7 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
                 </span>
               </span>
             </div>
-            <Stat label="Anchor (Send)" value={fmt(staffing?.anchorDate ?? auftrag.datenFromAsia)} />
+            <Stat label="Anchor (Send)" value={fmt(staffing?.anchorDate ?? null)} />
             <div className="flex flex-col">
               <span className="text-[10px] uppercase tracking-wide opacity-50">Status</span>
               <span
@@ -366,7 +367,7 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
                       <Th>Peran</Th>
                       <Th>Spesialis</Th>
                       <Th className="w-20 text-right">Kolom</Th>
-                      <Th className="w-24">Jendela</Th>
+                      <Th className="w-24" title="Rentang tanggal bar: mulai–selesai (start–end)">Rentang</Th>
                       <Th className="w-16 text-center">Koor</Th>
                       <Th className="w-10" />
                     </tr>
@@ -378,7 +379,17 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
                       return (
                         <tr key={m.id ?? `new-${i}`} className="border-t" style={{ borderColor: "var(--border)" }}>
                           <Td className="opacity-40 tabular-nums">{i + 1}</Td>
-                          <Td className="font-medium">{m.employeeName || m.employeeId}</Td>
+                          <Td className="font-medium">
+                            {m.employeeName || m.employeeId}
+                            {m.isCoordinator && (
+                              <span
+                                className="ml-1 font-bold text-blue-600"
+                                title={`Koordinator — kumpul project @ Send${p?.coordinatorMarkDate ? ` (${fmt(p.coordinatorMarkDate)})` : ""}`}
+                              >
+                                ✕
+                              </span>
+                            )}
+                          </Td>
                           <Td>
                             <select
                               value={m.roleName}
@@ -467,9 +478,15 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
                     style={inputStyle}
                   >
                     <option value="">+ pilih staff…</option>
-                    {availableEmps.map((e) => (
-                      <option key={e.id} value={e.id}>{e.name}{e.position ? ` — ${e.position}` : ""}</option>
-                    ))}
+                    {availableEmps.map((e) => {
+                      const t = candTypeById.get(e.id);
+                      const skill = t && t !== "GENERAL" ? ` · ${t}` : "";
+                      return (
+                        <option key={e.id} value={e.id}>
+                          {e.name}{skill}{e.position ? ` — ${e.position}` : ""}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               </div>
@@ -489,6 +506,9 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
                       </button>
                     )}
                   </div>
+                  <p className="text-[11px] opacity-60">
+                    Ini baru <b>usulan</b> — klik &quot;Terapkan usulan ke kolom&quot; lalu <b>Simpan</b> agar tabrakan benar-benar hilang.
+                  </p>
                   <ul className="text-xs space-y-1 opacity-90">
                     {proposal.spills.map((s, i) => (
                       <li key={`sp-${i}`}>↪ Alihkan <b>{s.columns}</b> kolom ke rekan ({memberName(members, placementByMember, s.toMemberId)}).</li>
@@ -517,9 +537,9 @@ export default function StaffingSlideOver({ auftrag, onClose, onApplied }: Props
             disabled={loading || members.length === 0}
             className="px-3 py-1.5 rounded-md text-sm transition-colors disabled:opacity-50"
             style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
-            title="Bagi budget kolom ke anggota (saran largest-remainder)"
+            title="Bagi budget kolom RATA ke semua anggota sebagai titik awal — silakan sesuaikan manual sesuai project di kiri."
           >
-            ⚖ Auto-bagi kolom
+            ⚖ Bagi rata
           </button>
           <div className="ml-auto flex items-center gap-2">
             {dirty && <span className="text-xs text-amber-600">belum disimpan</span>}
@@ -557,8 +577,8 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Th({ children, className = "" }: { children?: React.ReactNode; className?: string }) {
-  return <th className={`px-3 py-2 text-[11px] uppercase tracking-wide opacity-60 font-semibold ${className}`}>{children}</th>;
+function Th({ children, className = "", title }: { children?: React.ReactNode; className?: string; title?: string }) {
+  return <th title={title} className={`px-3 py-2 text-[11px] uppercase tracking-wide opacity-60 font-semibold ${className}`}>{children}</th>;
 }
 
 function Td({ children, className = "", colSpan }: { children?: React.ReactNode; className?: string; colSpan?: number }) {

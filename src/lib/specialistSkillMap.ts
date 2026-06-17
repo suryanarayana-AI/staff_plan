@@ -32,3 +32,23 @@ export const AUFTRAG_SKILL_MAP: Record<SpecialistFieldKey, { skillName: string; 
   specialistPipa:     { skillName: "Leitungen", minRating: 3 },
   specialistLantai:   { skillName: "Decken", minRating: 3 },
 };
+
+/** Specialist field → tipe SpecialistType (untuk engine staffing & candidatePool). */
+export const FIELD_TO_SPECIALIST: Record<SpecialistFieldKey, string> = {
+  specialistAtap: "ATAP",
+  specialistFenster: "FENSTER",
+  specialistUmgebung: "UMGEBUNG",
+  specialistTangga: "TANGGA",
+  specialistStahl: "STAHL",
+  specialistPipa: "PIPA",
+  specialistLantai: "LANTAI",
+};
+
+/** Nama Skill → SpecialistType (kebalikan AUFTRAG_SKILL_MAP), untuk menebak
+ *  spesialisasi seorang employee dari skill tertinggi yang ia punya. */
+export const SKILLNAME_TO_SPECIALIST: Record<string, string> = Object.fromEntries(
+  (Object.keys(AUFTRAG_SKILL_MAP) as SpecialistFieldKey[]).map((k) => [
+    AUFTRAG_SKILL_MAP[k].skillName,
+    FIELD_TO_SPECIALIST[k],
+  ]),
+);
