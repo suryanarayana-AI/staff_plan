@@ -6,8 +6,6 @@ import assert from "node:assert/strict";
 import { addDays, startOfDay } from "date-fns";
 import { isWeekend, clampToWeekdayBack, subtractWorkdays } from "../src/lib/workdays";
 import {
-  distributeColumns,
-  rebalanceResidual,
   computeDelta,
   placeBars,
   placeTeam,
@@ -59,47 +57,11 @@ function byId(members: { id: string; allocatedColumns: number }[]) {
   return Object.fromEntries(members.map((m) => [m.id, m.allocatedColumns]));
 }
 
-// ── SPLIT ─────────────────────────────────────────────────────────────────────
-console.log("SPLIT — distributeColumns / rebalanceResidual");
-
-test("distributeColumns(45) = BAGI RATA 8/8/8/7/7/7 (tanpa bobot peran)", () => {
-  // 45 / 6 = 7.5 → 7 tiap orang + sisa 3 ke 3 teratas (tie-break) = 8/8/8/7/7/7.
-  const r = distributeColumns(45, TEAM_6);
-  assert.deepEqual(r.map((x) => x.columns), [8, 8, 8, 7, 7, 7]);
-  assert.equal(r.reduce((s, x) => s + x.columns, 0), 45);/
-});
-
-test("distributeColumns: dua SPECIALIST setara → 5/5", () => {
-  const r = distributeColumns(10, [
-    { id: "a", role: "SPECIALIST" },
-    { id: "b", role: "SPECIALIST" },
-  ]);
-  assert.deepEqual(r.map((x) => x.columns), [5, 5]);
-});
-
-test("distributeColumns: jumlah == budget untuk berbagai budget (property)", () => {
-  for (const b of [0, 1, 7, 13, 44, 45, 100, 333]) {
-    const r = distributeColumns(b, TEAM_6);
-    assert.equal(r.reduce((s, x) => s + x.columns, 0), b, `budget ${b}`);
-  }
-});
-
-test("distributeColumns deterministik (panggil 2x sama persis)", () => {
-  assert.deepEqual(distributeColumns(45, TEAM_6), distributeColumns(45, TEAM_6));
-});
-
-test("rebalanceResidual: kunci 9/9/8/8 → sisa 11 ke tangga+pipa = 9/9/8/8/6/5", () => {
-  const r = rebalanceResidual(45, [
-    { id: "m1", role: "KOOR_UTAMA", locked: true, columns: 9 },
-    { id: "m2", role: "KOOR_PEMBANTU", locked: true, columns: 9 },
-    { id: "m3", role: "SPECIALIST", locked: true, columns: 8 },
-    { id: "m4", role: "SPECIALIST", locked: true, columns: 8 },
-    { id: "m5", role: "SPECIALIST" },
-    { id: "m6", role: "SPECIALIST" },
-  ]);
-  assert.deepEqual(r.map((x) => x.columns), [9, 9, 8, 8, 6, 5]);
-  assert.equal(r.reduce((s, x) => s + x.columns, 0), 45);
-});
+// ── DELTA ─────────────────────────────────────────────────────────────────────
+// Catatan: "Bagi rata" kini helper client-side sederhana di StaffingSlideOver
+// (floor(budget/n) + sisa ke anggota pertama). Engine fokus PLACE + RESOLVE +
+// delta, jadi tak ada fungsi distribusi di engine untuk diuji di sini.
+console.log("DELTA — computeDelta");
 
 test("computeDelta: planned vs budget = +/-/0", () => {
   assert.equal(computeDelta(TEAM_6, 45), 0); // 45-45

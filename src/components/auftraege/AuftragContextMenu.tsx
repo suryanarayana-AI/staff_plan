@@ -76,11 +76,18 @@ type Props = {
   onEdit: (id: string) => void;
   onCopyExcel: (ids: string[]) => void;
   onDelete: (ids: string[]) => void;
+  /** Buka panel Team Staffing & Column Distribution untuk satu project. Hanya
+   *  tersedia single-row pada status Planning (READY / On Process). */
+  onPlanStaffing?: (id: string, info: { auftragNr: string; name: string }) => void;
   onClose: () => void;
 };
 
+// Status yang berada di tahap Planning — di sinilah staffing & distribusi kolom
+// relevan (project sudah / akan masuk Gantt Planning).
+const STAFFING_STATUSES = new Set(["READY", "ON_PROCESS"]);
+
 export default function AuftragContextMenu({
-  menu, currentStatus, onMove, onEdit, onCopyExcel, onDelete, onClose,
+  menu, currentStatus, onMove, onEdit, onCopyExcel, onDelete, onPlanStaffing, onClose,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const isMulti = menu.targetIds.length > 1;
@@ -126,7 +133,7 @@ export default function AuftragContextMenu({
     <div
       ref={ref}
       role="menu"
-      className="fixed z-50 min-w-[220px] rounded-lg shadow-xl py-1 text-sm"
+      className="fixed z-50 min-w-[220px] rounded-lg shadow-xl py-1 text-xs"
       style={{
         left: pos.x,
         top: pos.y,
@@ -182,6 +189,28 @@ export default function AuftragContextMenu({
             <path d="M8.5 1.5l2 2L4 10H2v-2L8.5 1.5z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
           Edit project
+        </button>
+      )}
+
+      {/* Plan Tim & Distribusi Kolom — single-row, hanya tahap Planning.
+          Entry-point per-project (mengganti dropdown global di toolbar Planning)
+          → skala berapa pun project ditangani oleh tabel Aufträge ini. */}
+      {!isMulti && onPlanStaffing && STAFFING_STATUSES.has(currentStatus) && (
+        <button
+          onClick={() => {
+            onPlanStaffing(menu.clickedId, {
+              auftragNr: menu.clickedInfo?.auftragNr ?? "",
+              name: menu.clickedInfo?.name ?? "",
+            });
+            onClose();
+          }}
+          title="Rencanakan tim & distribusi kolom untuk project ini"
+          className="w-full text-left flex items-center gap-2.5 px-3 py-1.5 font-medium text-blue-600 hover:bg-[var(--nav-hover-bg)] transition-colors"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 19v-2a3 3 0 013-3M20 19v-2a3 3 0 00-3-3M9 9a3 3 0 106 0 3 3 0 00-6 0z" />
+          </svg>
+          Plan Tim &amp; Distribusi Kolom
         </button>
       )}
 

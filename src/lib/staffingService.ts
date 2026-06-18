@@ -9,12 +9,14 @@ import {
   resolveCollisions,
   placeTeam,
   computeDelta,
+  freeRunwayFromAnchor,
+  memberAnchorEnd,
   type StaffingMemberInput,
   type BusyInterval,
   type SpecialistType,
   type StaffingRole,
 } from "./staffing";
-import { subtractWorkdays } from "./workdays";
+import { subtractWorkdays, clampToWeekdayBack } from "./workdays";
 import { ensurePlanningProjectForAuftrag } from "./auftragPlanningProjects";
 import { SKILLNAME_TO_SPECIALIST } from "./specialistSkillMap";
 
@@ -149,6 +151,8 @@ export interface StaffingProposal {
   addedMembers: { employeeId: string; specialistType: SpecialistType; columns: number }[];
   /** Pool kandidat (employee aktif non-member) + tipe spesialis terderivasi dari skill. */
   candidates: { employeeId: string; specialistType: SpecialistType }[];
+  /** Sumbu waktu bersama untuk mini-timeline per baris (null bila anchor kosong). */
+  window: { start: string; end: string } | null;
   placements: {
     memberId: string;
     employeeId: string;
@@ -158,6 +162,10 @@ export interface StaffingProposal {
     end: string | null;
     isCoordinator: boolean;
     coordinatorMarkDate: string | null;
+    /** Ruang kosong (hari kerja bebas dari anchor sampai project lama). */
+    freeColumns: number;
+    /** Occupancy (project lama) dipotong ke window, untuk strip abu-abu. */
+    busy: { start: string; end: string }[];
   }[];
   warnings: string[];
 }
@@ -178,7 +186,7 @@ export async function proposeStaffing(
   const candidatePool = opts?.candidatePool ?? (await buildCandidatePool(db, memberEmpIds));
   if (!loaded.anchorDate) {
     return {
-      delta: 0, unresolvedColumns: 0, spills: [], addedMembers: [], candidates: candidatePool, placements: [],
+      delta: 0, unresolvedColumns: 0, spills: [], addedMembers: [], candidates: candidatePool, window: null, placements: [],
       warnings: ["Tanggal Send (datenFromAsia) & To Customer kosong — set tanggal dulu."],
     };
   }
@@ -187,20 +195,38 @@ export async function proposeStaffing(
     memberEmpIds,
     { excludeStaffingMemberIds: loaded.members.map((m) => m.id) },
   );
+  const anchor = loaded.anchorDate as Date;
   const res = resolveCollisions({
     budget: loaded.budget,
-    anchorDate: loaded.anchorDate,
+    anchorDate: anchor,
     spanStart: loaded.spanStart,
     members: loaded.members,
     busyByEmployee: busy,
     candidatePool,
   });
+
+  // Sumbu waktu bersama untuk mini-timeline: [windowStart .. Send].
+  const sendEnd = clampToWeekdayBack(anchor);
+  const wsCandidate = subtractWorkdays(sendEnd, loaded.budget + 5);
+  const windowStart = wsCandidate.getTime() < loaded.spanStart.getTime() ? loaded.spanStart : wsCandidate;
+  const wsMs = windowStart.getTime();
+  const weMs = sendEnd.getTime();
+  const coordById = new Map(loaded.members.map((m) => [m.id, !!m.isCoordinator]));
+  const clipBusy = (emp: string) =>
+    (busy[emp] ?? [])
+      .map((iv) => ({ s: Math.max(iv.start.getTime(), wsMs), e: Math.min(iv.end.getTime(), weMs) }))
+      .filter((x) => x.e >= x.s)
+      .map((x) => ({ start: new Date(x.s).toISOString(), end: new Date(x.e).toISOString() }));
+  const freeColsOf = (memberId: string, emp: string) =>
+    freeRunwayFromAnchor(memberAnchorEnd(anchor, coordById.get(memberId) ?? false), loaded.spanStart, busy[emp] ?? []);
+
   return {
     delta: res.delta,
     unresolvedColumns: res.unresolvedColumns,
     spills: res.spills,
     addedMembers: res.addedMembers,
     candidates: candidatePool,
+    window: { start: windowStart.toISOString(), end: sendEnd.toISOString() },
     placements: res.placements.map((p) => ({
       memberId: p.memberId,
       employeeId: p.employeeId,
@@ -210,6 +236,8 @@ export async function proposeStaffing(
       end: iso(p.end),
       isCoordinator: p.isCoordinator,
       coordinatorMarkDate: iso(p.coordinatorMarkDate),
+      freeColumns: freeColsOf(p.memberId, p.employeeId),
+      busy: clipBusy(p.employeeId),
     })),
     warnings: res.warnings,
   };

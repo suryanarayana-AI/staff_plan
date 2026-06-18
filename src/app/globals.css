@@ -80,13 +80,17 @@
      - base baris + tint = --card (tanpa zebra)
      - garis grid 1 warna = --border (#d4d4d8 light) */
 .auftraege-app {
-  /* Palet inti (identik webapp). Dark mode hanya meng-override 4 warna ini
-     (lihat .dark .auftraege-app) — semua token turunan di bawah otomatis ikut
-     karena pakai var() yang di-resolve saat dipakai. */
-  --background: #f7f7f8;
-  --foreground: #18181b;
+  /* Palet inti — DISELARASKAN dengan token global :root (dipakai Planning &
+     halaman lain) supaya halaman Auftrag tidak lagi memakai palet "webapp"
+     eksternal yang lebih gelap/berbeda. Dark mode hanya meng-override 4 warna
+     ini (lihat .dark .auftraege-app); semua token turunan di bawah otomatis
+     ikut karena pakai var() yang di-resolve saat dipakai.
+       --background = --bg-page · --card = --bg-elevated · --foreground = --text-primary
+     → context menu, modal, slide-over, card, input identik dengan halaman lain. */
+  --background: #f9fafb;
+  --foreground: #111827;
   --card:       #ffffff;
-  --border:     #d4d4d8;
+  --border:     #e5e7eb;
   /* Aksen brand = BIRU, seirama website staff_plan (blue-600). Amber kini
      KHUSUS indikator semantik late/warning (dipakai via class amber-* langsung). */
   --accent:     #2563eb;
@@ -122,12 +126,15 @@
   color: var(--foreground);
 }
 .dark .auftraege-app {
-  /* Cukup override 4 warna inti (palet dark webapp) — semua token turunan
-     di .auftraege-app otomatis recompute karena memakai var(). */
-  --background: #0b0d10;
-  --foreground: #e7e9ec;
-  --card:       #14171c;
-  --border:     #23272e;
+  /* Override 4 warna inti — DISELARASKAN dengan token global .dark (:root.dark):
+     --background=--bg-page · --card=--bg-elevated · --foreground=--text-primary
+     · --border sama. Semua token turunan recompute otomatis lewat var(), jadi
+     surface menu/modal/card halaman Auftrag = #1e2130 (slate) seperti Planning,
+     bukan lagi #14171c (hampir hitam). */
+  --background: #0f1117;
+  --foreground: #f1f5f9;
+  --card:       #1e2130;
+  --border:     #232638;
   /* nav-active dark: biru lebih terang supaya kontras di atas card gelap
      (mirror :root.dark global: --nav-active-bg #1e3a5f / text #60a5fa). */
   --nav-active-bg:   color-mix(in srgb, #3b82f6 22%, var(--card));

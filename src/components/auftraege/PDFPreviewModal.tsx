@@ -162,16 +162,17 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
 
   return (
     <>
-      {/* Backdrop — webapp bg-black/60 + blur */}
+      {/* Backdrop — standar website staff_plan: bg-black/50 + blur (selaras
+          dengan modal Planning & dialog lain), bukan /60 webapp. */}
       <div
-        className="fixed inset-0 z-50 bg-black/60"
+        className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
         onClick={() => !saving && onCancel()}
       />
 
       {/* Dialog — webapp pattern max-w-2xl, max-h-[90vh], rounded-xl */}
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
         <div
-          className="pointer-events-auto w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl shadow-2xl"
+          className="pointer-events-auto w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl"
           style={{ background: "var(--background)", border: "1px solid var(--border)" }}
           onClick={(e) => e.stopPropagation()}
         >

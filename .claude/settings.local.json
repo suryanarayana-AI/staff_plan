@@ -65,7 +65,8 @@
       "PowerShell(Write-Output \"===== install.sh =====\"; try { curl.exe -fsSL \"https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh\" } catch { \"GAGAL fetch install.sh: $_\" }; Write-Output \"\"; Write-Output \"===== releases/latest \\(assets\\) =====\"; try { $r = curl.exe -fsSL \"https://api.github.com/repos/rtk-ai/rtk/releases/latest\" | ConvertFrom-Json; \"tag: $\\($r.tag_name\\)\"; $r.assets | ForEach-Object { $_.name } } catch { \"GAGAL fetch releases: $_\" })",
       "PowerShell(& \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" --help 2>&1; Write-Output \"`n===== subcommands \\(jika ada\\) =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" help 2>&1 | Select-Object -First 60)",
       "PowerShell(Set-Location \"D:\\\\PROJECT\\\\staff_plan\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --dry-run -v 2>&1 | Select-Object -First 120)",
-      "PowerShell(Set-Location \"D:\\\\PROJECT\\\\staff_plan\"; Write-Output \"===== --show =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --show 2>&1 | Select-Object -First 30; Write-Output \"`n===== dry-run + auto-patch \\(preview lengkap\\) =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --dry-run --auto-patch -v 2>&1 | Select-Object -First 60)"
+      "PowerShell(Set-Location \"D:\\\\PROJECT\\\\staff_plan\"; Write-Output \"===== --show =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --show 2>&1 | Select-Object -First 30; Write-Output \"`n===== dry-run + auto-patch \\(preview lengkap\\) =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --dry-run --auto-patch -v 2>&1 | Select-Object -First 60)",
+      "Bash(rtk grep *)"
     ]
   },
   "prefersReducedMotion": true

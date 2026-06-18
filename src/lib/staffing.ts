@@ -139,7 +139,7 @@ function placeMember(
  *  hari sibuk pertama (atau spanStart). Inilah berapa kolom yang benar-benar bisa
  *  ditempatkan PENUH di posisi nyata bar — beda dengan "run terpanjang di mana
  *  saja" yang dulu bikin spill over-promise lalu tabrakan pindah ke rekan. */
-function freeRunwayFromAnchor(anchorEnd: Date, spanStart: Date, busy: BusyInterval[]): number {
+export function freeRunwayFromAnchor(anchorEnd: Date, spanStart: Date, busy: BusyInterval[]): number {
   let cur = clampToWeekdayBack(anchorEnd);
   const floor = startOfDay(spanStart).getTime();
   let count = 0;
@@ -158,7 +158,7 @@ function freeRunwayFromAnchor(anchorEnd: Date, spanStart: Date, busy: BusyInterv
  *  - KOORDINATOR berakhir TEPAT di tanggal Send (dia terakhir — cek project dulu).
  *  - Anggota lain MUNDUR 1 hari kerja dari Send (harus selesai sebelum koor kumpul).
  */
-function memberAnchorEnd(anchorDate: Date, isCoordinator: boolean | undefined): Date {
+export function memberAnchorEnd(anchorDate: Date, isCoordinator: boolean | undefined): Date {
   const send = clampToWeekdayBack(anchorDate);
   return isCoordinator ? send : subtractWorkdays(send, 1);
 }

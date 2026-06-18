@@ -9,7 +9,7 @@ import AssignmentModal from "./AssignmentModal";
 import LeaveModal from "./LeaveModal";
 import LeaveHeatmapDrawer from "./LeaveHeatmapDrawer";
 import GanttContextMenu, { type ContextMenuItem } from "./GanttContextMenu";
-import StaffingSlideOver from "@/components/auftraege/StaffingSlideOver";
+import StaffingSlideOver, { STAFFING_PANEL_WIDTH } from "@/components/auftraege/StaffingSlideOver";
 import ToastContainer from "./Toast";
 import { useToast } from "@/hooks/useToast";
 import { useUndoRedo } from "@/hooks/useUndoRedo";
@@ -593,7 +593,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
     employeeId: string,
     date: Date,
     headerLabel: string,
-    barExtra?: { assignment: AssignmentWithRelations },
+    barExtra?: { assignment: AssignmentWithRelations; staffing?: { auftragId: string; title: string } },
   ): ContextMenuItem[] => {
     const items: ContextMenuItem[] = [
       { type: "header", label: headerLabel },
@@ -639,6 +639,17 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
           },
         },
       );
+      // Plan Tim langsung dari bar project — pilih project dengan klik bar-nya,
+      // tanpa dropdown. Hanya untuk bar yang punya project ber-auftragId.
+      if (barExtra.staffing) {
+        const s = barExtra.staffing;
+        items.push({
+          type: "item",
+          label: "Plan Tim & Distribusi Kolom",
+          icon: <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}><path strokeLinecap="round" strokeLinejoin="round" d="M4 19v-2a3 3 0 013-3M20 19v-2a3 3 0 00-3-3M9 9a3 3 0 106 0 3 3 0 00-6 0z" /></svg>,
+          onSelect: () => setStaffingTarget({ auftragId: s.auftragId, title: s.title }),
+        });
+      }
     }
     return items;
   }, [openLeaveFromCtx]);
@@ -664,10 +675,13 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
     const header = emp
       ? `${emp.name} • ${projectLabel} — ${date.toLocaleDateString("id-ID", { day: "2-digit", month: "short" })}`
       : projectLabel;
+    const staffing = project?.auftragId
+      ? { auftragId: project.auftragId, title: projectLabel }
+      : undefined;
     setCtxMenu({
       x: e.clientX,
       y: e.clientY,
-      items: buildLeaveMenuItems(a.employeeId, date, header, { assignment: a }),
+      items: buildLeaveMenuItems(a.employeeId, date, header, { assignment: a, staffing }),
     });
   }, [employees, projects, buildLeaveMenuItems]);
 
@@ -711,7 +725,10 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
   }, [pushUndo, addToast]);
 
   return (
-    <div className="gantt-panel flex h-full flex-col">
+    <div
+      className="gantt-panel flex h-full flex-col"
+      style={{ marginRight: staffingTarget ? STAFFING_PANEL_WIDTH : 0, transition: "margin-right 0.2s ease" }}
+    >
       <GanttToolbar
         viewMode={viewMode} config={config} onViewModeChange={handleViewModeChange}
         onZoomIn={() => zoomBy(ZOOM_FACTOR)}
@@ -721,7 +738,6 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
         onAddAssignment={() => { setEditingAssignment(null); setPrefilledEmployeeId(""); setPrefilledStartDate(null); setModalOpen(true); }}
         onAddLeave={() => { setEditingLeave(null); setPrefilledEmployeeId(""); setPrefilledStartDate(null); setPrefilledStartMinute(undefined); setPrefilledEndMinute(undefined); setLeaveModalOpen(true); }}
         onGenerateFromOnProcess={handleGenerateFromOnProcess}
-        onPlanStaffing={(auftragId, title) => setStaffingTarget({ auftragId, title })}
         onPrev={handlePrev} onNext={handleNext} onToday={handleToday}
         canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
         filterEmployeeId={filterEmployeeId} filterProjectId={filterProjectId}

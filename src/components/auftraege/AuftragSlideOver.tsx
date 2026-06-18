@@ -619,14 +619,14 @@ export default function AuftragSlideOver({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-40 bg-black/40 transition-opacity"
+        className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm transition-opacity"
         onClick={() => !pending && onClose()}
         aria-label="Tutup panel edit"
       />
 
       {/* Panel slide-in dari kanan */}
       <aside
-        className="fixed top-0 right-0 z-50 h-full w-full max-w-[700px] shadow-2xl flex flex-col animate-slide-in-right"
+        className="fixed top-0 right-0 z-50 h-full w-full max-w-[780px] shadow-2xl flex flex-col animate-slide-in-right"
         style={{ background: "var(--background)", borderLeft: "1px solid var(--border)" }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
