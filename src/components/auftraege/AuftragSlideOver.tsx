@@ -6,6 +6,7 @@ import type { Auftrag } from "@/types";
 import InfoBadge from "./InfoBadge";
 import ComboboxInput from "./ComboboxInput";
 import MultiStaffPicker from "./MultiStaffPicker";
+import { getSpareRegisterDays } from "@/lib/auftragSort";
 import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/lib/colors";
 
@@ -22,7 +23,9 @@ import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/
 
 // ── Field definitions (port FIELD_GROUPS webapp) ───────────────────────────
 type FieldType = "text" | "number" | "date" | "textarea" | "readonly" | "boolean";
-type FieldDef = [label: string, key: keyof Auftrag, type?: FieldType];
+type VirtualFieldKey = "spareRegister";
+type FieldKey = keyof Auftrag | VirtualFieldKey;
+type FieldDef = [label: string, key: FieldKey, type?: FieldType];
 type FieldGroup = { title: string; fields: FieldDef[] };
 
 const FIELD_GROUPS: FieldGroup[] = [
@@ -63,6 +66,7 @@ const FIELD_GROUPS: FieldGroup[] = [
       ["Overtime",        "overtimeNote"],
       ["Time Needed",     "timeNeeded",   "number"],
       ["Kelebihan",       "kelebihan",    "number"],
+      ["Spare Register", "spareRegister", "number"],
     ],
   },
   {
@@ -126,6 +130,7 @@ const PROJECT_INFO_FIELD_GROUPS: FieldGroup[] = [
       ["Hours", "hoursTotal", "number"], 
       ["Collum", "collum", "number"],
       ["Tanggal Mulai", "tanggalMulai", "date"],
+      ["Spare Register", "spareRegister", "number"],
     ],
   },
   {
@@ -171,7 +176,7 @@ const ALL_FIELDS: FieldDef[] = [
 const AUFTRAG_FIELD_KEYS = new Set<string>([
   "projektNo", "projektname",
   "format", "bereichsleitung", "video", "lod",
-  "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai",
+  "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai", "spareRegister",
   "hoursTotal", "collum", "timeNeeded", "kelebihan",
   "titelblat", "postScript", "highlightInfo",
   "coordinator", "coordinatorManual",
@@ -204,9 +209,9 @@ function dateFromValue(s: string | null | undefined): Date | null {
   const raw = (s ?? "").trim();
   if (!raw) return null;
 
-  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) {
-    const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  const bareIso = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (bareIso) {
+    const d = new Date(Number(bareIso[1]), Number(bareIso[2]) - 1, Number(bareIso[3]));
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
@@ -221,7 +226,7 @@ function dateFromValue(s: string | null | undefined): Date | null {
   }
 
   const d = new Date(raw);
-  return Number.isNaN(d.getTime()) ? null : d;
+  return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 function dateToInputDisplay(s: string | null | undefined): string {
@@ -235,11 +240,33 @@ function dateToPickerValue(s: string | null | undefined): string {
   return d ? format(d, "yyyy-MM-dd") : "";
 }
 
+function dateToStableIso(d: Date): string {
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString();
+}
+
 function dateToIso(s: string): string | null {
   const raw = s.trim();
   if (!raw) return "";
   const d = dateFromValue(raw);
-  return d ? d.toISOString() : null;
+  return d ? dateToStableIso(d) : null;
+}
+
+function spareRegisterFromDates(datenToAsia: string | null | undefined, tanggalMulai: string | null | undefined): string {
+  const toBali = dateFromValue(datenToAsia);
+  const start = dateFromValue(tanggalMulai);
+  if (!toBali || !start) return "";
+  toBali.setHours(0, 0, 0, 0);
+  start.setHours(0, 0, 0, 0);
+  return String(Math.round((toBali.getTime() - start.getTime()) / 86400000));
+}
+
+function tanggalMulaiFromSpareRegister(datenToAsia: string | null | undefined, spareRegister: string): string | null {
+  const toBali = dateFromValue(datenToAsia);
+  const days = Number(spareRegister);
+  if (!toBali || spareRegister.trim() === "" || !Number.isFinite(days)) return null;
+  const start = new Date(toBali);
+  start.setDate(start.getDate() - days);
+  return dateToStableIso(start);
 }
 
 // pickUniqueColor + PROJECT_COLOR_PALETTE di-import dari @/lib/colors —
@@ -295,7 +322,7 @@ function DateTextInput({
         ref={pickerRef}
         type="date"
         value={dateToPickerValue(value)}
-        onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : "")}
+        onChange={(e) => onChange(e.target.value ? dateToIso(e.target.value) ?? "" : "")}
         tabIndex={-1}
         aria-hidden="true"
         className="pointer-events-none absolute h-px w-px opacity-0"
@@ -474,6 +501,11 @@ export default function AuftragSlideOver({
     const o: Record<string, string> = { rowColor: auftrag?.rowColor ?? "" };
     if (auftrag) {
       for (const [, key] of ALL_FIELDS) {
+        if (key === "spareRegister") {
+          const days = getSpareRegisterDays(auftrag);
+          o.spareRegister = days === null ? "" : String(days);
+          continue;
+        }
         const v = key === "projektNo" && !auftrag.projektNo ? auftrag.auftragNr : auftrag[key];
         o[String(key)] = v == null ? "" : String(v);
       }
@@ -509,7 +541,19 @@ export default function AuftragSlideOver({
   const groups = getGroupsForLayout(layoutMode);
 
   function setField(key: string, val: string) {
-    setValues((v) => ({ ...v, [key]: val }));
+    setValues((v) => {
+      const next = { ...v, [key]: val };
+      if (key === "spareRegister") {
+        const tanggalMulai = tanggalMulaiFromSpareRegister(next.datenToAsia, val);
+        if (tanggalMulai !== null) next.tanggalMulai = tanggalMulai;
+      } else if (key === "datenToAsia" || key === "tanggalMulai") {
+        next.spareRegister = spareRegisterFromDates(
+          key === "datenToAsia" ? val : next.datenToAsia,
+          key === "tanggalMulai" ? val : next.tanggalMulai
+        );
+      }
+      return next;
+    });
   }
 
   function startEdit() { setValues(initial); setError(null); setEditing(true); }
@@ -548,6 +592,20 @@ export default function AuftragSlideOver({
     const patch: Record<string, unknown> = {};
     for (const [, key, type] of ALL_FIELDS) {
       const k = String(key);
+      if (k === "spareRegister") {
+        if ((values[k] ?? "").trim() !== "") {
+          const n = Number(values[k]);
+          if (!Number.isFinite(n)) {
+            setError(`Field "${k}" harus angka`);
+            return;
+          }
+          if (!dateFromValue(values.datenToAsia)) {
+            setError('Field "datenToAsia" wajib diisi untuk menghitung Spare Register.');
+            return;
+          }
+        }
+        continue;
+      }
       if (!isCreate && values[k] === initial[k]) continue;
       if (type === "number") {
         const n = Number(values[k]);
