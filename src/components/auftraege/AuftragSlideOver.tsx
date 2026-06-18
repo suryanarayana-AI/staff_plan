@@ -257,16 +257,7 @@ function spareRegisterFromDates(datenToAsia: string | null | undefined, tanggalM
   if (!toBali || !start) return "";
   toBali.setHours(0, 0, 0, 0);
   start.setHours(0, 0, 0, 0);
-  return String(Math.round((toBali.getTime() - start.getTime()) / 86400000));
-}
-
-function tanggalMulaiFromSpareRegister(datenToAsia: string | null | undefined, spareRegister: string): string | null {
-  const toBali = dateFromValue(datenToAsia);
-  const days = Number(spareRegister);
-  if (!toBali || spareRegister.trim() === "" || !Number.isFinite(days)) return null;
-  const start = new Date(toBali);
-  start.setDate(start.getDate() - days);
-  return dateToStableIso(start);
+  return String(Math.round((start.getTime() - toBali.getTime()) / 86400000));
 }
 
 // pickUniqueColor + PROJECT_COLOR_PALETTE di-import dari @/lib/colors —
@@ -502,7 +493,9 @@ export default function AuftragSlideOver({
     if (auftrag) {
       for (const [, key] of ALL_FIELDS) {
         if (key === "spareRegister") {
-          const days = getSpareRegisterDays(auftrag);
+          const days = typeof auftrag.spareRegister === "number"
+            ? auftrag.spareRegister
+            : getSpareRegisterDays(auftrag);
           o.spareRegister = days === null ? "" : String(days);
           continue;
         }
@@ -543,10 +536,7 @@ export default function AuftragSlideOver({
   function setField(key: string, val: string) {
     setValues((v) => {
       const next = { ...v, [key]: val };
-      if (key === "spareRegister") {
-        const tanggalMulai = tanggalMulaiFromSpareRegister(next.datenToAsia, val);
-        if (tanggalMulai !== null) next.tanggalMulai = tanggalMulai;
-      } else if (key === "datenToAsia" || key === "tanggalMulai") {
+      if (key === "datenToAsia" || key === "tanggalMulai") {
         next.spareRegister = spareRegisterFromDates(
           key === "datenToAsia" ? val : next.datenToAsia,
           key === "tanggalMulai" ? val : next.tanggalMulai
@@ -593,16 +583,16 @@ export default function AuftragSlideOver({
     for (const [, key, type] of ALL_FIELDS) {
       const k = String(key);
       if (k === "spareRegister") {
-        if ((values[k] ?? "").trim() !== "") {
+        if (!isCreate && values[k] === initial[k]) continue;
+        if ((values[k] ?? "").trim() === "") {
+          patch.spareRegister = null;
+        } else {
           const n = Number(values[k]);
           if (!Number.isFinite(n)) {
             setError(`Field "${k}" harus angka`);
             return;
           }
-          if (!dateFromValue(values.datenToAsia)) {
-            setError('Field "datenToAsia" wajib diisi untuk menghitung Spare Register.');
-            return;
-          }
+          patch.spareRegister = n;
         }
         continue;
       }

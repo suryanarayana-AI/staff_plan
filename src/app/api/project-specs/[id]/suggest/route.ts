@@ -11,11 +11,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   if (!spec) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+  const matrixYear = spec.startDate?.getFullYear() ?? new Date().getFullYear();
+
   // For each requirement, find employees with matching skill >= minRating
   const suggestions = await Promise.all(
     spec.requirements.map(async (req) => {
       const matches = await prisma.employeeSkill.findMany({
         where: {
+          year: matrixYear,
           skillId: req.skillId,
           rating: { gte: req.minRating },
           employee: { status: "ACTIVE" },

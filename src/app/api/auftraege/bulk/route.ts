@@ -192,6 +192,10 @@ function initialUserFields(d: Record<string, unknown>): Record<string, unknown> 
     highlightInfo: s(d.highlightInfo),
     timeNeeded: n(d.timeNeeded),
     kelebihan: n(d.kelebihan),
+    spareRegister:
+      has(d, "spareRegister") && d.spareRegister !== "" && d.spareRegister !== null
+        ? n(d.spareRegister)
+        : null,
     specialistAtap: s(d.specialistAtap),
     specialistFenster: s(d.specialistFenster),
     specialistUmgebung: s(d.specialistUmgebung),

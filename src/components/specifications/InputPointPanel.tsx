@@ -17,6 +17,7 @@ export type BulkPointResult = {
   id?: string;
   employeeId: string;
   skillId: string;
+  year: number;
   rating: number;
   ratingLabel: string;
 };
@@ -29,6 +30,7 @@ type Props = {
   ratings: Map<CellKey, EmployeeSkillRating>;
   dirty: Map<CellKey, DirtyEntry>;
   onSaved: (items: BulkPointResult[]) => void;
+  activeYear: number;
 };
 
 const POINT_VALUES: PointValue[] = ["1", "2", "3", "4", "5", "M", "W"];
@@ -66,6 +68,7 @@ export default function InputPointPanel({
   ratings,
   dirty,
   onSaved,
+  activeYear,
 }: Props) {
   const [selectedGroupName, setSelectedGroupName] = useState("");
   const [selectedSubKey, setSelectedSubKey] = useState("");
@@ -172,6 +175,7 @@ export default function InputPointPanel({
           skillId: selectedSkillId,
           employeeIds: selectedEmployeeIds,
           value: selectedPoint,
+          year: activeYear,
         }),
       });
       const payload = await res.json();

@@ -99,6 +99,7 @@ async function main() {
   // ─── Employee Skill Ratings ────────────────────
   let ratingCount = 0;
   const batchSize = 50;
+  const matrixYear = new Date().getFullYear();
   const ratings = data.employeeRatings as { employeeName: string; skillName: string; rating: number; ratingLabel: string }[];
 
   for (let i = 0; i < ratings.length; i += batchSize) {
@@ -109,9 +110,9 @@ async function main() {
         const employeeId = empMap.get(r.employeeName)!;
         const skillId = skillMap.get(r.skillName)!;
         return prisma.employeeSkill.upsert({
-          where: { employeeId_skillId: { employeeId, skillId } },
+          where: { employeeId_skillId_year: { employeeId, skillId, year: matrixYear } },
           update: { rating: r.rating, ratingLabel: r.ratingLabel },
-          create: { employeeId, skillId, rating: r.rating, ratingLabel: r.ratingLabel },
+          create: { employeeId, skillId, year: matrixYear, rating: r.rating, ratingLabel: r.ratingLabel },
         });
       });
     await prisma.$transaction(ops);

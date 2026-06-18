@@ -405,6 +405,7 @@ function createManualAuftragDraft(status: "AUFTRAG" | "PROJECT_INFO" = "AUFTRAG"
     collum: 0,
     timeNeeded: 0,
     kelebihan: 0,
+    spareRegister: null,
     bemerkungen: "",
     titelblat: "",
     hotlink: "",

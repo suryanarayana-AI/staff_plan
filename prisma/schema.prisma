@@ -134,6 +134,7 @@ model EmployeeSkill {
   id          String   @id @default(cuid())
   employeeId  String
   skillId     String
+  year        Int      @default(2026)
   rating      Int      @default(0)
   ratingLabel String   @default("")
   createdAt   DateTime @default(now())
@@ -142,9 +143,10 @@ model EmployeeSkill {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   skill    Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
 
-  @@unique([employeeId, skillId])
+  @@unique([employeeId, skillId, year])
   @@index([employeeId])
   @@index([skillId])
+  @@index([year])
 }
 
 model BudgetTier {
@@ -264,6 +266,7 @@ model Auftrag {
   collum            Int      @default(0)
   timeNeeded        Int      @default(0)
   kelebihan         Int      @default(0)
+  spareRegister     Int?
   bemerkungen       String   @default("")
   fixpunkte         String   @default("")
   scanning          String   @default("")

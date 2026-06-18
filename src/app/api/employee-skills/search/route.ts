@@ -42,6 +42,10 @@ export async function GET(req: NextRequest) {
   const skillQuery = norm(searchParams.get("skill"));
   const pointRaw = searchParams.get("point");
   const point = Number(pointRaw);
+  const yearRaw = Number(searchParams.get("year"));
+  const year = Number.isInteger(yearRaw) && yearRaw >= 2000 && yearRaw <= 2100
+    ? yearRaw
+    : new Date().getFullYear();
 
   if (!skillId && !skillQuery) {
     return NextResponse.json(
@@ -59,6 +63,7 @@ export async function GET(req: NextRequest) {
 
   const ratings = await prisma.employeeSkill.findMany({
     where: {
+      year,
       rating: point,
       ...(skillId ? { skillId } : {}),
       employee: {
@@ -117,6 +122,7 @@ export async function GET(req: NextRequest) {
       skillId: row.skillId,
       skillName: skillName || "-",
       skillGroup,
+      year: row.year,
       rating: row.rating,
       ratingLabel: row.ratingLabel ?? "",
     };
