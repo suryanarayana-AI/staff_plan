@@ -48,14 +48,14 @@ export default function ConfirmDialog({
       : "bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500";
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm">
       <div
         ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
         aria-describedby="confirm-message"
-        className="w-full max-w-sm rounded-lg p-6 shadow-xl"
+        className="w-full max-w-sm rounded-2xl p-6 shadow-2xl"
         style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)" }}
       >
         <h3

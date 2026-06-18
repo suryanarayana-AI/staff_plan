@@ -1337,7 +1337,7 @@ function ColorPickerPopover({
           <span className="font-mono">{paletteAvailable}/{PROJECT_COLOR_PALETTE.length}</span>
         </div>
       </div>
-
+      
       {/* Custom color picker — native input + hex */}
       <div className="pt-2 border-t border-[var(--border)] space-y-1.5">
         <div className="text-[10px] uppercase tracking-widest" style={{ color: "var(--text-muted)" }}>Custom warna</div>

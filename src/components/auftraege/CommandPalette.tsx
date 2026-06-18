@@ -144,13 +144,17 @@ export default function CommandPalette({
     el?.scrollIntoView({ block: "nearest" });
   }, [activeIdx]);
 
-  // Reset activeIdx saat query berubah
-  useEffect(() => { setActiveIdx(0); }, [query]);
-
-  // Clamp kalau hasil mengecil
-  useEffect(() => {
-    if (activeIdx >= flat.length) setActiveIdx(Math.max(0, flat.length - 1));
-  }, [flat.length, activeIdx]);
+  // Reset pilihan saat query berubah + clamp saat hasil mengecil — dilakukan
+  // SAAT RENDER (pola resmi React "adjusting state when a prop changes"), bukan
+  // di useEffect, agar tidak memicu cascading render (lint set-state-in-effect).
+  // setActiveIdx dengan nilai sama akan di-bail-out React → aman dari loop.
+  const [prevQuery, setPrevQuery] = useState(query);
+  if (query !== prevQuery) {
+    setPrevQuery(query);
+    setActiveIdx(0);
+  } else if (activeIdx >= flat.length) {
+    setActiveIdx(Math.max(0, flat.length - 1));
+  }
 
   const handleSelect = useCallback((idx: number) => {
     const item = flat[idx];
@@ -184,9 +188,10 @@ export default function CommandPalette({
 
   return (
     <>
-      {/* Backdrop — webapp pattern bg-black/60 + blur */}
+      {/* Backdrop — standar website staff_plan: bg-black/50 + blur (selaras
+          dengan modal Planning & dialog lain), bukan /60 webapp. */}
       <div
-        className="fixed inset-0 z-50 bg-black/60"
+        className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
         onClick={onClose}
       />
 
@@ -197,7 +202,7 @@ export default function CommandPalette({
         aria-label="Command palette"
       >
         <div
-          className="rounded-lg shadow-2xl overflow-hidden"
+          className="rounded-2xl shadow-2xl overflow-hidden"
           style={{ background: "var(--card)", border: "1px solid var(--border)" }}
         >
           {/* Search input */}

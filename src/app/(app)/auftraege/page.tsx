@@ -8,6 +8,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import CommandPalette from "@/components/auftraege/CommandPalette";
 import AuftragContextMenu, { type ContextMenuState } from "@/components/auftraege/AuftragContextMenu";
 import AuftragSlideOver from "@/components/auftraege/AuftragSlideOver";
+import StaffingSlideOver from "@/components/auftraege/StaffingSlideOver";
 import TableFilters, { type AuftragFilterState, EMPTY_AUFTRAG_FILTERS } from "@/components/auftraege/TableFilters";
 import { useRouter } from "next/navigation";
 import type { Auftrag } from "@/types";
@@ -477,6 +478,9 @@ export default function AuftraegePage() {
   const [focusedId,          setFocusedId]          = useState<string | null>(null);
   // Right-click context menu state (port webapp ContextMenu)
   const [contextMenu,        setContextMenu]        = useState<ContextMenuState | null>(null);
+  // Panel Team Staffing & Column Distribution (slide-over kanan). Dibuka dari
+  // context-menu project → entry-point per-project, bukan dropdown global.
+  const [staffingTarget,     setStaffingTarget]     = useState<{ auftragId: string; title: string } | null>(null);
   // Column visibility toggle — Set of column keys yang di-hide. Persist per
   // tab di localStorage (sama pola dengan webapp TableViewControls).
   const [hiddenCols,         setHiddenCols]         = useState<Set<string>>(new Set());
@@ -497,6 +501,11 @@ export default function AuftraegePage() {
       : [],
     [pendingMove, auftraege],
   );
+
+  // Panel staffing & panel edit sama-sama slide-over kanan (lebar sama) → cegah
+  // keduanya terbuka bersamaan agar tidak saling menutupi. Membuka salah satu
+  // menutup yang lain.
+  useEffect(() => { if (selectedId) setStaffingTarget(null); }, [selectedId]);
 
   // ── Data loading ─────────────────────────────────────────────────────────────
   // `cache:"no-store"` supaya tidak ada respons lama dari HTTP cache (penting
@@ -1855,12 +1864,27 @@ export default function AuftraegePage() {
           currentStatus={activeTab}
           onMove={(ids, target) => requestMoveAuftraegeToStatus(ids, target)}
           onEdit={(id) => setSelectedId(id)}
+          onPlanStaffing={(id, info) => {
+            setSelectedId(null);
+            setStaffingTarget({ auftragId: id, title: info.name || info.auftragNr || "Project" });
+          }}
           onCopyExcel={(ids) => handleCopyExcel(ids)}
           onDelete={(ids) => {
             if (ids.length === 1) setDeleteTarget(ids[0]);
             else { void handleBulkDeleteWithUndo(ids); }
           }}
           onClose={() => setContextMenu(null)}
+        />
+      )}
+
+      {/* ── Panel Team Staffing & Column Distribution (slide-over kanan) ── */}
+      {staffingTarget && (
+        <StaffingSlideOver
+          auftragId={staffingTarget.auftragId}
+          title={staffingTarget.title}
+          backdrop
+          onClose={() => setStaffingTarget(null)}
+          onApplied={() => { void refetchAuftraege(); }}
         />
       )}
 

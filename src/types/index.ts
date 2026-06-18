@@ -185,6 +185,8 @@ export type StaffingProposal = {
   spills: { fromMemberId: string; toMemberId: string; columns: number }[];
   addedMembers: { employeeId: string; specialistType: SpecialistType; columns: number }[];
   candidates: { employeeId: string; specialistType: SpecialistType }[];
+  /** Sumbu waktu bersama untuk mini-timeline per baris. */
+  window: { start: string; end: string } | null;
   placements: {
     memberId: string;
     employeeId: string;
@@ -194,6 +196,10 @@ export type StaffingProposal = {
     end: string | null;
     isCoordinator: boolean;
     coordinatorMarkDate: string | null;
+    /** Ruang kosong (hari kerja bebas dari anchor sampai project lama). */
+    freeColumns: number;
+    /** Occupancy (project lama) dipotong ke window, untuk strip abu-abu. */
+    busy: { start: string; end: string }[];
   }[];
   warnings: string[];
 };

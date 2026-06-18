@@ -49,6 +49,11 @@ type Props = {
   title?: string;
   onClose: () => void;
   onApplied?: () => void;
+  /** Tampilkan backdrop gelap+blur di belakang panel. Default false: di Gantt
+   *  panel ini DOK bersebelahan (Gantt menyusut), jadi tak perlu backdrop. Di
+   *  halaman Auftrag panel meng-overlay tabel → set true agar konsisten dengan
+   *  AuftragSlideOver (sama-sama slide-over kanan dengan backdrop). */
+  backdrop?: boolean;
 };
 
 const inputCls =
@@ -65,7 +70,11 @@ function fmt(d: string | null): string {
   return Number.isNaN(date.getTime()) ? "—" : format(date, "dd.MM");
 }
 
-export default function StaffingSlideOver({ auftragId, title, onClose, onApplied }: Props) {
+/** Lebar dok panel (px). Dipakai juga GanttChart untuk memberi margin-kanan ke
+ *  Gantt agar menyusut ke kiri saat panel terbuka (bersebelahan, bukan overlay). */
+export const STAFFING_PANEL_WIDTH = 780;
+
+export default function StaffingSlideOver({ auftragId, title, onClose, onApplied, backdrop = false }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -132,19 +141,15 @@ export default function StaffingSlideOver({ auftragId, title, onClose, onApplied
     };
   }, [auftragId, toEdit]);
 
-  // Esc tutup + scroll lock (sama pola AuftragSlideOver).
+  // Esc untuk tutup. TANPA scroll-lock: panel ini DOK bersebelahan (bukan overlay),
+  // Gantt di kiri tetap bisa di-scroll & dilihat saat panel terbuka.
   useEffect(() => {
     if (!auftragId) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !pending && !applying) onClose();
     };
     document.addEventListener("keydown", handler);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", handler);
-      document.body.style.overflow = prev;
-    };
+    return () => document.removeEventListener("keydown", handler);
   }, [auftragId, onClose, pending, applying]);
 
   if (!auftragId) return null;
@@ -283,14 +288,19 @@ export default function StaffingSlideOver({ auftragId, title, onClose, onApplied
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/40" onClick={() => !pending && !applying && onClose()} aria-label="Tutup panel staffing" />
-      <aside
-        className="fixed top-0 right-0 z-50 h-full w-full max-w-[820px] shadow-2xl flex flex-col animate-slide-in-right"
-        style={{ background: "var(--background)", borderLeft: "1px solid var(--border)" }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label="Team Staffing"
-      >
+      {backdrop && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm transition-opacity"
+          onClick={() => !pending && !applying && onClose()}
+          aria-label="Tutup panel staffing"
+        />
+      )}
+    <aside
+      className="fixed top-0 right-0 z-50 h-full shadow-2xl flex flex-col animate-slide-in-right"
+      style={{ width: STAFFING_PANEL_WIDTH, maxWidth: "100vw", background: "var(--background)", borderLeft: "1px solid var(--border)" }}
+      role="dialog"
+      aria-label="Team Staffing"
+    >
         {/* Header */}
         <div className="shrink-0 px-5 py-3 border-b flex items-center justify-between" style={{ borderColor: "var(--border)" }}>
           <div className="min-w-0">
@@ -367,7 +377,7 @@ export default function StaffingSlideOver({ auftragId, title, onClose, onApplied
                       <Th>Peran</Th>
                       <Th>Spesialis</Th>
                       <Th className="w-20 text-right">Kolom</Th>
-                      <Th className="w-24" title="Rentang tanggal bar: mulai–selesai (start–end)">Rentang</Th>
+                      <Th className="w-48" title="Mini-timeline: project lama (abu) · bar anggota (biru) · ruang kosong">Jadwal &amp; ruang kosong</Th>
                       <Th className="w-16 text-center">Koor</Th>
                       <Th className="w-10" />
                     </tr>
@@ -424,18 +434,27 @@ export default function StaffingSlideOver({ auftragId, title, onClose, onApplied
                               style={inputStyle}
                             />
                           </Td>
-                          <Td className="tabular-nums text-xs">
-                            {p && p.start ? (
-                              <span style={{ color: collision ? "#dc2626" : "var(--text-secondary)" }}>
-                                {fmt(p.start)}–{fmt(p.end)}
-                                {collision && (
-                                  <span className="ml-1 font-semibold" title={`Tabrakan: hanya ${p.placedColumns}/${p.allocatedColumns} kolom muat`}>
-                                    ⚠ {p.placedColumns}/{p.allocatedColumns}
+                          <Td>
+                            {p ? (
+                              <div className={dirty ? "opacity-50" : ""}>
+                                <MiniStrip window={proposal?.window ?? null} placement={p} />
+                                <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                                  <span
+                                    style={{ color: collision ? "#dc2626" : "var(--text-muted)" }}
+                                    title="Ruang kosong = hari kerja bebas dari Send mundur sampai project lama"
+                                  >
+                                    kosong {p.freeColumns > 99 ? "99+" : p.freeColumns}
                                   </span>
-                                )}
-                              </span>
+                                  {collision && (
+                                    <span className="font-semibold text-red-600" title={`Hanya ${p.placedColumns}/${p.allocatedColumns} kolom muat`}>
+                                      ⚠ {p.placedColumns}/{p.allocatedColumns}
+                                    </span>
+                                  )}
+                                  {p.start && <span className="opacity-50">· {fmt(p.start)}–{fmt(p.end)}</span>}
+                                </div>
+                              </div>
                             ) : (
-                              <span className="opacity-30">{dirty ? "simpan…" : "—"}</span>
+                              <span className="opacity-30 text-xs">{dirty ? "simpan untuk lihat" : "—"}</span>
                             )}
                           </Td>
                           <Td className="text-center">
@@ -563,8 +582,51 @@ export default function StaffingSlideOver({ auftragId, title, onClose, onApplied
             </button>
           </div>
         </div>
-      </aside>
+    </aside>
     </>
+  );
+}
+
+// Mini-timeline per baris: project lama (abu) · bar anggota (biru/merah jika
+// tabrakan) · sisanya = ruang kosong. Memberi konteks visual saat admin membagi.
+function MiniStrip({
+  window,
+  placement,
+}: {
+  window: { start: string; end: string } | null;
+  placement: StaffingProposal["placements"][number];
+}) {
+  if (!window) return <div className="h-3 w-[160px] rounded" style={{ background: "var(--bg-muted)" }} />;
+  const DAY = 86400000;
+  const w0 = new Date(window.start).getTime();
+  const w1 = new Date(window.end).getTime() + DAY; // inklusif hari Send
+  const span = Math.max(DAY, w1 - w0);
+  const seg = (s: number, e: number) => {
+    const left = Math.max(0, Math.min(100, ((s - w0) / span) * 100));
+    const right = Math.max(0, Math.min(100, ((e - w0) / span) * 100));
+    return { left: `${left}%`, width: `${Math.max(1.5, right - left)}%` };
+  };
+  const collision = placement.placedColumns < placement.allocatedColumns;
+  return (
+    <div
+      className="relative h-3 w-[160px] overflow-hidden rounded"
+      style={{ background: "var(--bg-subtle)" }}
+      title="Project lama (abu) · bar anggota (biru) · sisanya ruang kosong"
+    >
+      {placement.busy.map((b, i) => (
+        <div
+          key={i}
+          className="absolute top-0 bottom-0"
+          style={{ ...seg(new Date(b.start).getTime(), new Date(b.end).getTime() + DAY), background: "var(--text-muted)", opacity: 0.45 }}
+        />
+      ))}
+      {placement.start && placement.end && (
+        <div
+          className="absolute top-0 bottom-0 rounded-sm"
+          style={{ ...seg(new Date(placement.start).getTime(), new Date(placement.end).getTime() + DAY), background: collision ? "#dc2626" : "#1d4ed8" }}
+        />
+      )}
+    </div>
   );
 }
 
