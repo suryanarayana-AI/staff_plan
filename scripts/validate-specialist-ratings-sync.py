@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 
@@ -41,6 +42,7 @@ def main() -> int:
         for row in staff_rows
         for rating in row["ratings"]
     }
+    matrix_year = datetime.now().year
 
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
@@ -60,8 +62,9 @@ def main() -> int:
         join Skill s on s.id = es.skillId
         where e.name in ({",".join("?" for _ in excel_names)})
           and s.name in ({",".join("?" for _ in excel_skill_names)})
+          and es.year = ?
         """,
-        [*excel_names, *excel_skill_names],
+        [*excel_names, *excel_skill_names, matrix_year],
     ).fetchall()
     scoped_rating_count = len(scoped_rows)
     db_rating_keys = {(row["employee"], row["skill"]) for row in scoped_rows}
@@ -111,9 +114,10 @@ def main() -> int:
             join Skill s on s.id = es.skillId
             where e.name = ?
               and s.name in ({",".join("?" for _ in SAMPLE_SKILLS)})
+              and es.year = ?
             order by s.[order]
             """,
-            [employee_name, *SAMPLE_SKILLS],
+            [employee_name, *SAMPLE_SKILLS, matrix_year],
         ).fetchall()
         samples[employee_name] = [
             {

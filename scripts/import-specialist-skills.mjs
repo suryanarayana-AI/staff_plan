@@ -9,6 +9,7 @@ const args = new Set(process.argv.slice(2));
 const dryRun = args.has("--dry-run");
 const keepExtraActive = args.has("--keep-extra-active");
 const xlsxPath = process.argv.find((arg) => arg.toLowerCase().endsWith(".xlsx")) || DEFAULT_XLSX;
+const matrixYear = new Date().getFullYear();
 
 const EXCEL_SKILL_COLUMNS = new Map([
   [5, "IT"],
@@ -295,12 +296,14 @@ async function main() {
       where: {
         employeeId: { in: employeeIds },
         skillId: { in: skillIds },
+        year: matrixYear,
       },
     });
 
     const ratingRows = source.ratings.map((rating) => ({
       employeeId: employeeByName.get(rating.employeeName).id,
       skillId: skillByName.get(rating.skillName).id,
+      year: matrixYear,
       rating: rating.rating,
       ratingLabel: rating.ratingLabel,
     }));

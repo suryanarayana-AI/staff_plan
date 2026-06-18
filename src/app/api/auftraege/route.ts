@@ -40,6 +40,13 @@ const NEW_STRING_FIELDS = [
   "specialistLantai", "highlightInfo", "postScript", "overtimeNote", "overdateNote",
 ];
 
+function optionalInt(v: unknown): number | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === "" || v === null) return null;
+  const value = Number(v);
+  return Number.isFinite(value) ? value : undefined;
+}
+
 export async function POST(req: NextRequest) {
   const guard = await requireWriter();
   if (guard) return guard;
@@ -168,6 +175,8 @@ export async function POST(req: NextRequest) {
           bemerkungen: body.bemerkungen || existing.bemerkungen || "",
         };
         if (body.rowColor) manualData.rowColor = body.rowColor;
+        const spareRegister = optionalInt(body.spareRegister);
+        if (spareRegister !== undefined) manualData.spareRegister = spareRegister;
 
         const updated = await prisma.auftrag.update({
           where: { id: existing.id },
@@ -211,6 +220,8 @@ export async function POST(req: NextRequest) {
       rowColor: body.rowColor || null,
       status: body.status || "AUFTRAG",
     };
+    const spareRegister = optionalInt(body.spareRegister);
+    if (spareRegister !== undefined) data.spareRegister = spareRegister;
 
     // Inheritance rowColor + coordinator dari sibling projektNo yang sama —
     // hanya kalau incoming kosong (tidak override nilai user/parser).

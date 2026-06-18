@@ -12,9 +12,17 @@ function parsePoint(value: unknown): { rating: number; ratingLabel: string } | n
   return null;
 }
 
+function parseYear(value: unknown) {
+  const year = Number(value);
+  return Number.isInteger(year) && year >= 2000 && year <= 2100
+    ? year
+    : new Date().getFullYear();
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const skillId = typeof body.skillId === "string" ? body.skillId.trim() : "";
+  const year = parseYear(body.year);
   const employeeIds: string[] = Array.isArray(body.employeeIds)
     ? Array.from(
         new Set<string>(
@@ -60,11 +68,12 @@ export async function POST(req: NextRequest) {
   const items = await prisma.$transaction(
     activeEmployeeIds.map((employeeId) =>
       prisma.employeeSkill.upsert({
-        where: { employeeId_skillId: { employeeId, skillId } },
+        where: { employeeId_skillId_year: { employeeId, skillId, year } },
         update: parsed,
         create: {
           employeeId,
           skillId,
+          year,
           ...parsed,
         },
       }),
@@ -77,6 +86,7 @@ export async function POST(req: NextRequest) {
       id: item.id,
       employeeId: item.employeeId,
       skillId: item.skillId,
+      year: item.year,
       rating: item.rating,
       ratingLabel: item.ratingLabel,
     })),

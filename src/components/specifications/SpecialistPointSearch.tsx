@@ -17,6 +17,7 @@ type SearchResult = {
   skillId: string;
   skillName: string;
   skillGroup: string;
+  year: number;
   rating: number;
   ratingLabel: string;
 };
@@ -92,8 +93,10 @@ function getSkillLabel(skill: SkillOption): string {
 
 export default function SpecialistPointSearch({
   skills,
+  activeYear,
 }: {
   skills: SkillOption[];
+  activeYear: number;
 }) {
   const [selectedSkillId, setSelectedSkillId] = useState("");
   const [selectedPoint, setSelectedPoint] = useState<number | null>(null);
@@ -130,6 +133,7 @@ export default function SpecialistPointSearch({
     const params = new URLSearchParams({
       skillId: selectedSkillId,
       point: String(selectedPoint),
+      year: String(activeYear),
     });
 
     try {
@@ -223,7 +227,7 @@ export default function SpecialistPointSearch({
               </div>
               <p className="mt-1 text-xs text-muted">
                 {selectedSkill && selectedPoint !== null
-                  ? `Staff with point ${selectedPoint} in the selected specialty.`
+                  ? `Staff with point ${selectedPoint} in the selected specialty for ${activeYear}.`
                   : "Pilih specialist dan point untuk melihat staff."}
               </p>
 

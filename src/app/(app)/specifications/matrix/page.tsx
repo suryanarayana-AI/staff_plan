@@ -23,6 +23,17 @@ type DeletePointTarget = {
   skillLabel: string;
   display: string;
 };
+type EditHistoryStatus = {
+  canUndo: boolean;
+  canRedo: boolean;
+};
+type MatrixHistoryAction = {
+  label: string;
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
+};
+
+const MAX_EDIT_HISTORY = 50;
 
 // ═══════════════════════════════════════════════════════════
 // MAIN PAGE
@@ -44,6 +55,7 @@ export default function MatrixPage() {
   // ─── UI state ──────────────────────────────────────────
   const [dirty, setDirty] = useState<Map<CellKey, DirtyEntry>>(new Map());
   const [saving, setSaving] = useState(false);
+  const [activeYear, setActiveYear] = useState(new Date().getFullYear());
   const [viewMode, setViewMode] = useState<ViewMode>("heatmap");
   const [activeTab, setActiveTab] = useState(0);
   const [searchName, setSearchName] = useState("");
@@ -64,12 +76,26 @@ export default function MatrixPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeletePointTarget | null>(null);
   const [deletingPoint, setDeletingPoint] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
+  const [editHistoryStatus, setEditHistoryStatus] = useState<EditHistoryStatus>({ canUndo: false, canRedo: false });
+  const [historyPending, setHistoryPending] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const columnFilterButtonRef = useRef<HTMLButtonElement>(null);
   const columnFilterPanelRef = useRef<HTMLDivElement>(null);
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const editUndoStackRef = useRef<MatrixHistoryAction[]>([]);
+  const editRedoStackRef = useRef<MatrixHistoryAction[]>([]);
+  const dirtyRef = useRef(dirty);
+  const ratingsRef = useRef(ratings);
   const isAllTab = activeTab === 0;
+
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  useEffect(() => {
+    ratingsRef.current = ratings;
+  }, [ratings]);
 
   // ─── Derived data ──────────────────────────────────────
   const skillIdMap = useMemo(() => {
@@ -106,22 +132,144 @@ export default function MatrixPage() {
     return list;
   }, [employees, searchName, sortConfig, skillIdMap, ratings, dirty]);
 
+  const syncEditHistoryStatus = useCallback(() => {
+    setEditHistoryStatus({
+      canUndo: editUndoStackRef.current.length > 0,
+      canRedo: editRedoStackRef.current.length > 0,
+    });
+  }, []);
+
+  const clearEditHistory = useCallback(() => {
+    editUndoStackRef.current = [];
+    editRedoStackRef.current = [];
+    syncEditHistoryStatus();
+  }, [syncEditHistoryStatus]);
+
+  const pushHistoryAction = useCallback((action: MatrixHistoryAction) => {
+    const nextUndo = [...editUndoStackRef.current, action];
+    editUndoStackRef.current = nextUndo.slice(-MAX_EDIT_HISTORY);
+    editRedoStackRef.current = [];
+    syncEditHistoryStatus();
+  }, [syncEditHistoryStatus]);
+
+  const applyDirtyState = useCallback((nextDirty: Map<CellKey, DirtyEntry>) => {
+    const next = new Map(nextDirty);
+    dirtyRef.current = next;
+    setDirty(next);
+  }, []);
+
+  const applyRatingsState = useCallback((nextRatings: Map<CellKey, EmployeeSkillRating>) => {
+    const next = new Map(nextRatings);
+    ratingsRef.current = next;
+    setRatings(next);
+  }, []);
+
+  const persistRatings = useCallback(async (items: EmployeeSkillRating[]) => {
+    if (items.length === 0) return;
+    const res = await fetch("/api/employee-skills", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        year: activeYear,
+        items: items.map((item) => ({
+          employeeId: item.employeeId,
+          skillId: item.skillId,
+          rating: item.rating,
+          ratingLabel: item.ratingLabel,
+        })),
+      }),
+    });
+    if (!res.ok) throw new Error("Failed to restore point.");
+  }, [activeYear]);
+
+  const deleteRating = useCallback(async (employeeId: string, skillId: string) => {
+    const res = await fetch("/api/employee-skills", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ employeeId, skillId, year: activeYear }),
+    });
+    if (!res.ok) throw new Error("Failed to delete point.");
+  }, [activeYear]);
+
+  const handleUndoEdit = useCallback(async () => {
+    if (historyPending) return;
+    const action = editUndoStackRef.current.pop();
+    if (!action) return;
+    setHistoryPending(true);
+    setError("");
+    try {
+      await action.undo();
+      editRedoStackRef.current.push(action);
+      setEditingCell(null);
+    } catch {
+      editUndoStackRef.current.push(action);
+      setError("Failed to undo edit.");
+    } finally {
+      setHistoryPending(false);
+      syncEditHistoryStatus();
+    }
+  }, [historyPending, syncEditHistoryStatus]);
+
+  const handleRedoEdit = useCallback(async () => {
+    if (historyPending) return;
+    const action = editRedoStackRef.current.pop();
+    if (!action) return;
+    setHistoryPending(true);
+    setError("");
+    try {
+      await action.redo();
+      editUndoStackRef.current.push(action);
+      setEditingCell(null);
+    } catch {
+      editRedoStackRef.current.push(action);
+      setError("Failed to redo edit.");
+    } finally {
+      setHistoryPending(false);
+      syncEditHistoryStatus();
+    }
+  }, [historyPending, syncEditHistoryStatus]);
+
+
   // ─── Data fetching ─────────────────────────────────────
   useEffect(() => {
+    setLoading(true);
+    setError("");
+
     Promise.all([
       fetch("/api/employees").then((r) => r.json()),
+
       // /ensure: pastikan semua skill kolom matrix ada di DB (auto-provision)
       // supaya tiap sel bisa diisi walau DB kosong/kurang lengkap.
       fetch("/api/skills/ensure", { method: "POST" }).then((r) => r.json()),
-      fetch("/api/employee-skills").then((r) => r.json()),
+
+      fetch(`/api/employee-skills?year=${activeYear}`).then((r) => r.json()),
+
     ]).then(([emps, sks, rats]) => {
       setEmployees(emps.filter((e: Employee) => e.status === "ACTIVE"));
       setSkills(sks);
+
       const map = new Map<CellKey, EmployeeSkillRating>();
-      for (const r of rats) map.set(`${r.employeeId}:${r.skillId}`, r);
+      for (const r of rats) {
+        map.set(`${r.employeeId}:${r.skillId}`, r);
+      }
+
       setRatings(map);
-    }).catch(() => setError("Failed to load.")).finally(() => setLoading(false));
-  }, []);
+      setDirty(new Map());
+      clearEditHistory();
+      setEditingCell(null);
+      setHighlightedCells(new Set());
+    })
+    .catch(() => setError("Failed to load."))
+    .finally(() => setLoading(false));
+  }, [activeYear, clearEditHistory]);
+
+  const handleYearChange = useCallback((nextYear: number) => {
+    if (dirty.size > 0 && !window.confirm("Ada perubahan yang belum disimpan. Pindah tahun akan membatalkan perubahan tersebut. Lanjutkan?")) {
+      return;
+    }
+    setActiveYear(nextYear);
+  }, [dirty.size]);
+
 
   // ─── Cell editing ──────────────────────────────────────
   const handleCellClick = useCallback((empId: string, skillName: string) => {
@@ -130,8 +278,16 @@ export default function MatrixPage() {
     const val = getCellValue(empId, skillName, skillIdMap, ratings, dirty);
     const next = cycleRating(val);
     const key: CellKey = `${empId}:${skillId}`;
-    setDirty((p) => { const n = new Map(p); n.set(key, next); return n; });
-  }, [skillIdMap, ratings, dirty]);
+    const beforeDirty = new Map(dirty);
+    const afterDirty = new Map(dirty);
+    afterDirty.set(key, next);
+    pushHistoryAction({
+      label: "Edit point",
+      undo: async () => applyDirtyState(beforeDirty),
+      redo: async () => applyDirtyState(afterDirty),
+    });
+    applyDirtyState(afterDirty);
+  }, [skillIdMap, ratings, dirty, pushHistoryAction, applyDirtyState]);
 
   const handleCellRightClick = useCallback((e: React.MouseEvent, empId: string, skillName: string) => {
     e.preventDefault();
@@ -148,10 +304,18 @@ export default function MatrixPage() {
     const parsed = parseInputValue(value);
     if (parsed) {
       const key: CellKey = `${empId}:${skillId}`;
-      setDirty((p) => { const n = new Map(p); n.set(key, parsed); return n; });
+      const beforeDirty = new Map(dirty);
+      const afterDirty = new Map(dirty);
+      afterDirty.set(key, parsed);
+      pushHistoryAction({
+        label: "Edit point",
+        undo: async () => applyDirtyState(beforeDirty),
+        redo: async () => applyDirtyState(afterDirty),
+      });
+      applyDirtyState(afterDirty);
     }
     setEditingCell(null);
-  }, [skillIdMap]);
+  }, [skillIdMap, dirty, pushHistoryAction, applyDirtyState]);
 
   const handleColumnSort = useCallback((skillName: string) => {
     setSortConfig((prev) => {
@@ -224,6 +388,7 @@ export default function MatrixPage() {
           id: item.id ?? prev.get(key)?.id ?? "",
           employeeId: item.employeeId,
           skillId: item.skillId,
+          year: item.year ?? activeYear,
           rating: item.rating,
           ratingLabel: item.ratingLabel,
         });
@@ -238,8 +403,9 @@ export default function MatrixPage() {
     setHighlightedCells(changedKeys);
     if (highlightTimeoutRef.current) clearTimeout(highlightTimeoutRef.current);
     highlightTimeoutRef.current = setTimeout(() => setHighlightedCells(new Set()), 2800);
+    clearEditHistory();
     showToast(`${items.length} point staff berhasil disimpan.`);
-  }, [showToast]);
+  }, [activeYear, clearEditHistory, showToast]);
 
   const handleDeletePointRequest = useCallback((target: DeletePointTarget) => {
     setEditingCell(null);
@@ -251,30 +417,46 @@ export default function MatrixPage() {
     setDeletingPoint(true);
     setError("");
     const key: CellKey = `${deleteTarget.employeeId}:${deleteTarget.skillId}`;
+    const beforeRatings = new Map(ratingsRef.current);
+    const beforeDirty = new Map(dirtyRef.current);
+    const deletedRating = beforeRatings.get(key) ?? null;
+    const deletedDirty = beforeDirty.get(key) ?? null;
+    const afterRatings = new Map(beforeRatings);
+    const afterDirty = new Map(beforeDirty);
+    afterRatings.delete(key);
+    afterDirty.delete(key);
     try {
-      const res = await fetch("/api/employee-skills", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          employeeId: deleteTarget.employeeId,
-          skillId: deleteTarget.skillId,
-        }),
-      });
-      if (!res.ok) throw new Error("Failed to delete point.");
-      setRatings((prev) => {
-        const next = new Map(prev);
-        next.delete(key);
-        return next;
-      });
-      setDirty((prev) => {
-        const next = new Map(prev);
-        next.delete(key);
-        return next;
-      });
+      await deleteRating(deleteTarget.employeeId, deleteTarget.skillId);
+      applyRatingsState(afterRatings);
+      applyDirtyState(afterDirty);
       setHighlightedCells((prev) => {
         const next = new Set(prev);
         next.delete(key);
         return next;
+      });
+      pushHistoryAction({
+        label: "Delete point",
+        undo: async () => {
+          if (deletedRating) await persistRatings([deletedRating]);
+          const restoredRatings = new Map(afterRatings);
+          if (deletedRating) restoredRatings.set(key, deletedRating);
+          applyRatingsState(restoredRatings);
+
+          const restoredDirty = new Map(afterDirty);
+          if (deletedDirty) restoredDirty.set(key, deletedDirty);
+          applyDirtyState(restoredDirty);
+          setHighlightedCells(new Set([key]));
+        },
+        redo: async () => {
+          if (deletedRating) await deleteRating(deleteTarget.employeeId, deleteTarget.skillId);
+          applyRatingsState(afterRatings);
+          applyDirtyState(afterDirty);
+          setHighlightedCells((prev) => {
+            const next = new Set(prev);
+            next.delete(key);
+            return next;
+          });
+        },
       });
       setDeleteTarget(null);
       showToast(`Point ${deleteTarget.employeeName} berhasil dihapus.`);
@@ -283,7 +465,7 @@ export default function MatrixPage() {
     } finally {
       setDeletingPoint(false);
     }
-  }, [deleteTarget, deletingPoint, showToast]);
+  }, [deleteTarget, deletingPoint, deleteRating, applyRatingsState, applyDirtyState, pushHistoryAction, persistRatings, showToast]);
 
   useEffect(() => {
     return () => {
@@ -291,6 +473,35 @@ export default function MatrixPage() {
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const shortcut = event.ctrlKey || event.metaKey;
+      if (!shortcut) return;
+
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        handleUndoEdit();
+      } else if (key === "y" || (key === "z" && event.shiftKey)) {
+        event.preventDefault();
+        handleRedoEdit();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleUndoEdit, handleRedoEdit]);
 
   // ─── Save ──────────────────────────────────────────────
   useEffect(() => {
@@ -308,27 +519,66 @@ export default function MatrixPage() {
     if (dirty.size === 0 || saving) return;
     setSaving(true); setError("");
     try {
-      const items = Array.from(dirty.entries()).map(([key, val]) => {
+      const beforeRatings = new Map(ratingsRef.current);
+      const changes = Array.from(dirty.entries()).map(([key, val]) => {
         const [employeeId, skillId] = key.split(":");
-        return { employeeId, skillId, ...val };
+        return { key, employeeId, skillId, value: val };
       });
+      const items = changes.map(({ employeeId, skillId, value }) => ({ employeeId, skillId, ...value }));
       const res = await fetch("/api/employee-skills", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items }),
+        method: "POST", 
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({   
+          year: activeYear,
+          items, 
+        }),
       });
       if (!res.ok) throw new Error();
-      setRatings((p) => {
-        const n = new Map(p);
-        for (const [k, v] of dirty) {
-          const [eid, sid] = k.split(":");
-          n.set(k, { id: "", employeeId: eid, skillId: sid, ...v });
-        }
-        return n;
+
+      const afterRatings = new Map(beforeRatings);
+      const afterItems: EmployeeSkillRating[] = changes.map(({ key, employeeId, skillId, value }) => {
+        const item: EmployeeSkillRating = {
+          id: beforeRatings.get(key)?.id ?? "",
+          employeeId,
+          skillId,
+          year: activeYear,
+          ...value,
+        };
+        afterRatings.set(key, item);
+        return item;
       });
-      setDirty(new Map());
+
+      applyRatingsState(afterRatings);
+      applyDirtyState(new Map());
+      clearEditHistory();
+      pushHistoryAction({
+        label: "Save point edits",
+        undo: async () => {
+          const restoreItems: EmployeeSkillRating[] = [];
+          const restoredRatings = new Map(afterRatings);
+          for (const { key, employeeId, skillId } of changes) {
+            const previous = beforeRatings.get(key);
+            if (previous) {
+              restoreItems.push(previous);
+              restoredRatings.set(key, previous);
+            } else {
+              await deleteRating(employeeId, skillId);
+              restoredRatings.delete(key);
+            }
+          }
+          await persistRatings(restoreItems);
+          applyRatingsState(restoredRatings);
+          applyDirtyState(new Map());
+        },
+        redo: async () => {
+          await persistRatings(afterItems);
+          applyRatingsState(afterRatings);
+          applyDirtyState(new Map());
+        },
+      });
     } catch { setError("Failed to save."); }
     finally { setSaving(false); }
-  }, [dirty, saving]);
+  }, [dirty, saving, activeYear, applyRatingsState, applyDirtyState, clearEditHistory, pushHistoryAction, deleteRating, persistRatings]);
 
   // ─── Sidebar & compare ─────────────────────────────────
   const handleEmployeeClick = useCallback((emp: Employee) => {
@@ -354,21 +604,155 @@ export default function MatrixPage() {
   return (
     <div className="flex h-full flex-col">
       {/* TOOLBAR */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 shrink-0"
-        style={{ borderBottom: "1px solid var(--border)", backgroundColor: "var(--bg-sidebar)"}}>
-        <div>
-          <h1 className="text-lg font-bold text-primary">SPECIALIST LIST</h1>
-          <p className="text-xs text-muted">
-            {employees.length} employees - Specialist matrix overview
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="relative">
+      <div
+        className="flex min-h-[54px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2"
+        style={{ borderBottom: "1px solid var(--border)", backgroundColor: "var(--bg-sidebar)" }}
+      >
+        <div className="contents">
+          <div className="contents">
+            <div className="order-1 min-w-[260px]">
+              <h1 className="text-base font-bold leading-5 text-primary">SPECIALIST LIST</h1>
+              <p className="mt-0.5 text-[11px] leading-4 text-muted">
+                {employees.length} employees / Specialist matrix overview / Tahun Matrix {activeYear}
+              </p>
+            </div>
+
+            <div className="order-3 flex flex-1 flex-wrap items-center justify-end gap-1.5">
+              {/* Matrix year switcher */}
+              <div
+                className="inline-flex h-8 items-center overflow-hidden rounded-md"
+                style={{
+                  border: "1px solid var(--border)",
+                  backgroundColor: "var(--bg-subtle)",
+                }}
+                title="Matrix Year"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleYearChange(activeYear - 1)}
+                  className="flex h-8 w-8 items-center justify-center text-xs font-semibold transition-colors"
+                  style={{ color: "var(--text-secondary)" }}
+                  aria-label="Previous year"
+                >
+                  ‹
+                </button>
+
+                <div
+                  className="h-8 min-w-[92px] px-3 text-center text-[11px] font-semibold leading-8"
+                  style={{
+                    borderLeft: "1px solid var(--border)",
+                    borderRight: "1px solid var(--border)",
+                    color: "var(--text-primary)",
+                    backgroundColor: "var(--bg-elevated)",
+                  }}
+                >
+                  Tahun {activeYear}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleYearChange(activeYear + 1)}
+                  className="flex h-8 w-8 items-center justify-center text-xs font-semibold transition-colors"
+                  style={{ color: "var(--text-secondary)" }}
+                  aria-label="Next year"
+                >
+                  ›
+                </button>
+              </div>
+
+              {/* View mode toggle */}
+              <div className="flex h-8 overflow-hidden rounded-md" style={{ border: "1px solid var(--border)", background: "var(--bg-subtle)" }}>
+                {(["heatmap", "radar", "list"] as const).map((mode) => (
+                  <button key={mode} onClick={() => setViewMode(mode)}
+                    className="min-w-[54px] px-2.5 text-[11px] font-medium capitalize transition-colors"
+                    style={viewMode === mode
+                      ? { background: "#2563eb", color: "#fff" }
+                      : { color: "var(--text-secondary)" }
+                    }
+                    onMouseEnter={e => { if (viewMode !== mode) (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; }}
+                    onMouseLeave={e => { if (viewMode !== mode) (e.currentTarget as HTMLButtonElement).style.color = "var(--text-secondary)"; }}
+                  >
+                    {mode === "heatmap" ? "Heatmap" : mode === "radar" ? "Radar" : "List"}
+                  </button>
+                ))}
+              </div>
+
+              {/* Search */}
+              <div className="relative">
+                <svg className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                </svg>
+                <input value={searchName} onChange={(e) => setSearchName(e.target.value)}
+                  placeholder="Search employee..."
+                  className="h-8 w-40 rounded-md pl-9 pr-2.5 text-xs transition-colors focus:outline-none focus:ring-1 focus:ring-blue-500 xl:w-48"
+                  style={{ border: "1px solid var(--input-border)", background: "var(--input-bg)", color: "var(--input-text)" }} />
+              </div>
+
+              {/* Compare toggle */}
+              <button onClick={() => { setCompareMode(!compareMode); if (compareMode) setCompareEmployee(null); }}
+                className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors"
+                style={compareMode
+                  ? { border: "1px solid #fcd34d", background: "#fffbeb", color: "#92400e" }
+                  : { border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--text-secondary)" }
+                }
+                onMouseEnter={e => { if (!compareMode) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+                onMouseLeave={e => { if (!compareMode) (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-elevated)"; }}
+              >
+                <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+                </svg>
+                Compare
+              </button>
+
+              {/* Edit undo / redo */}
+              <div className="flex h-8 overflow-hidden rounded-md" style={{ border: "1px solid var(--border)", background: "var(--bg-elevated)" }}>
+                <button
+                  type="button"
+                  onClick={handleUndoEdit}
+                  disabled={!editHistoryStatus.canUndo || historyPending}
+                  className="flex h-8 w-8 items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                  style={{ color: "var(--text-secondary)" }}
+                  title="Undo edit (Ctrl+Z)"
+                  aria-label="Undo edit"
+                >
+                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedoEdit}
+                  disabled={!editHistoryStatus.canRedo || historyPending}
+                  className="flex h-8 w-8 items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                  style={{ borderLeft: "1px solid var(--border)", color: "var(--text-secondary)" }}
+                  title="Redo edit (Ctrl+Y)"
+                  aria-label="Redo edit"
+                >
+                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 15l6-6m0 0l-6-6m6 6H9a6 6 0 000 12h3" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Save */}
+              <div className="flex h-8 items-center gap-1.5 rounded-md pl-1.5"
+                style={{ border: dirty.size > 0 ? "1px solid rgba(245, 158, 11, 0.42)" : "1px solid transparent" }}>
+                {dirty.size > 0 && <span className="px-1 text-[11px] font-semibold text-amber-600">{dirty.size} unsaved</span>}
+                <button onClick={handleSave} disabled={dirty.size === 0 || saving}
+                  className="h-8 rounded-md bg-blue-600 px-3 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-40">
+                  {saving ? "Saving..." : "Save All"}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="order-2 flex flex-wrap items-center gap-1.5">
+            <div className="relative">
             <button
               ref={columnFilterButtonRef}
               type="button"
               onClick={handleColumnFilterClick}
-              className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+              className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors"
               aria-expanded={columnFilterOpen}
               aria-haspopup="dialog"
               style={columnFilterOpen
@@ -401,7 +785,7 @@ export default function MatrixPage() {
           <button
             type="button"
             onClick={handleInputPointClick}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+            className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors"
             aria-pressed={inputPointOpen}
             style={inputPointOpen
               ? { border: "1px solid #2563eb", background: "rgba(37, 99, 235, 0.14)", color: "#60a5fa" }
@@ -425,7 +809,7 @@ export default function MatrixPage() {
           <button
             type="button"
             onClick={handleSkillFilterClick}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+            className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors"
             aria-pressed={sidePanelMode === "skill-filter"}
             style={sidePanelMode === "skill-filter"
               ? { border: "1px solid #2563eb", background: "rgba(37, 99, 235, 0.14)", color: "#60a5fa" }
@@ -443,58 +827,6 @@ export default function MatrixPage() {
             </svg>
             Skill Filter
           </button>
-
-          {/* View mode toggle */}
-          <div className="flex rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)", background: "var(--bg-subtle)" }}>
-            {(["heatmap", "radar", "list"] as const).map((mode) => (
-              <button key={mode} onClick={() => setViewMode(mode)}
-                className="px-3 py-1.5 text-xs font-medium capitalize transition-colors"
-                style={viewMode === mode
-                  ? { background: "#2563eb", color: "#fff" }
-                  : { color: "var(--text-secondary)" }
-                }
-                onMouseEnter={e => { if (viewMode !== mode) (e.currentTarget as HTMLButtonElement).style.color = "var(--text-primary)"; }}
-                onMouseLeave={e => { if (viewMode !== mode) (e.currentTarget as HTMLButtonElement).style.color = "var(--text-secondary)"; }}
-              >
-                {mode === "heatmap" ? "Heatmap" : mode === "radar" ? "Radar" : "List"}
-              </button>
-            ))}
-          </div>
-
-          {/* Search */}
-          <div className="relative">
-            <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-            </svg>
-            <input value={searchName} onChange={(e) => setSearchName(e.target.value)}
-              placeholder="Search employee..."
-              className="rounded-lg pl-8 pr-3 py-1.5 text-sm w-44 focus:outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
-              style={{ border: "1px solid var(--input-border)", background: "var(--input-bg)", color: "var(--input-text)" }} />
-          </div>
-
-          {/* Compare toggle */}
-          <button onClick={() => { setCompareMode(!compareMode); if (compareMode) setCompareEmployee(null); }}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
-            style={compareMode
-              ? { border: "1px solid #fcd34d", background: "#fffbeb", color: "#92400e" }
-              : { border: "1px solid var(--border)", color: "var(--text-secondary)" }
-            }
-            onMouseEnter={e => { if (!compareMode) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
-            onMouseLeave={e => { if (!compareMode) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
-          >
-            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
-            </svg>
-            Compare
-          </button>
-
-          {/* Save */}
-          <div className="flex items-center gap-2">
-            {dirty.size > 0 && <span className="text-xs text-amber-600 font-semibold">{dirty.size} unsaved</span>}
-            <button onClick={handleSave} disabled={dirty.size === 0 || saving}
-              className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40 transition-colors">
-              {saving ? "Saving..." : "Save All"}
-            </button>
           </div>
         </div>
       </div>
@@ -597,7 +929,7 @@ export default function MatrixPage() {
               </button>
             </div>
             <div className="h-[calc(100%-44px)] overflow-y-auto">
-              <SpecialistPointSearch skills={skills} />
+              <SpecialistPointSearch skills={skills} activeYear={activeYear} />
             </div>
           </aside>
         )}
@@ -637,6 +969,7 @@ export default function MatrixPage() {
             </div>
             <div className="min-h-0 flex-1 overflow-hidden">
               <InputPointPanel
+                activeYear={activeYear}
                 groups={TAB_GROUPS[0].groups}
                 employees={employees}
                 skills={skills}
@@ -907,6 +1240,15 @@ function HeatmapView({
   onEmployeeClick: (emp: Employee) => void;
   onDeletePoint: (target: DeletePointTarget) => void;
 }) {
+  const [deleteActionCell, setDeleteActionCell] = useState<CellKey | null>(null);
+  const cellClickTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (cellClickTimeoutRef.current) clearTimeout(cellClickTimeoutRef.current);
+    };
+  }, []);
+
   const darkenHeaderColor = (hex: string, amount = 0.68, alpha = 1) => {
     const clean = hex.replace("#", "");
     const value = Number.parseInt(clean.length === 3
@@ -1032,6 +1374,7 @@ function HeatmapView({
                 const isEditing = editingCell === cellKey;
                 const isDirtyCell = skillId ? dirty.has(cellKey) : false;
                 const isHighlightedCell = highlightedCells.has(cellKey);
+                const isDeleteActionOpen = deleteActionCell === cellKey;
                 const isColHovered = hoverCol === ci;
                 const hasPoint = Boolean(skillId && (val.rating > 0 || val.label || val.display));
                 const colorInfo = val.label && LABEL_COLORS[val.label]
@@ -1040,10 +1383,29 @@ function HeatmapView({
 
                 return (
                   <td key={ci}
-                    className={`group relative text-center transition-all duration-300 ${readOnly ? "cursor-default" : "cursor-pointer"} ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isHighlightedCell ? "ring-2 ring-inset ring-green-400" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
+                    className={`relative text-center transition-all duration-300 ${readOnly ? "cursor-default" : "cursor-pointer"} ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isHighlightedCell ? "ring-2 ring-inset ring-green-400" : ""} ${isDeleteActionOpen ? "ring-2 ring-inset ring-red-300" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
                     style={{ minWidth: 64, border: "1px solid var(--border-subtle)" }}
-                    onMouseEnter={() => onHoverCol(ci)} onMouseLeave={() => onHoverCol(-1)}
-                    onClick={() => { if (!readOnly) onCellClick(emp.id, col.skillName); }}
+                    onMouseEnter={() => onHoverCol(ci)}
+                    onMouseLeave={() => onHoverCol(-1)}
+                    onClick={() => {
+                      if (deleteActionCell && deleteActionCell !== cellKey) setDeleteActionCell(null);
+                      if (readOnly) return;
+                      if (cellClickTimeoutRef.current) clearTimeout(cellClickTimeoutRef.current);
+                      cellClickTimeoutRef.current = setTimeout(() => {
+                        onCellClick(emp.id, col.skillName);
+                        cellClickTimeoutRef.current = null;
+                      }, 180);
+                    }}
+                    onDoubleClick={(event) => {
+                      if (!hasPoint || !skillId || isEditing) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (cellClickTimeoutRef.current) {
+                        clearTimeout(cellClickTimeoutRef.current);
+                        cellClickTimeoutRef.current = null;
+                      }
+                      setDeleteActionCell((current) => current === cellKey ? null : cellKey);
+                    }}
                     onContextMenu={(e) => {
                       if (readOnly) {
                         e.preventDefault();
@@ -1065,7 +1427,7 @@ function HeatmapView({
                         }}>
                           {val.display || "-"}
                         </div>
-                        {hasPoint && skillId && (
+                        {hasPoint && skillId && isDeleteActionOpen && (
                           <button
                             type="button"
                             aria-label={`Delete point ${emp.name} ${col.subLabel}`}
@@ -1073,6 +1435,7 @@ function HeatmapView({
                             onClick={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
+                              setDeleteActionCell(null);
                               onDeletePoint({
                                 employeeId: emp.id,
                                 employeeName: emp.name,
@@ -1082,10 +1445,13 @@ function HeatmapView({
                                 display: val.display,
                               });
                             }}
-                            className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
-                            style={{ backgroundColor: "rgba(220, 38, 38, 0.92)", color: "#fff" }}
+                            className="absolute right-0.5 top-0.5 z-10 flex h-4 w-4 items-center justify-center rounded-sm shadow-sm transition-colors focus:outline-none"
+                            style={{
+                              backgroundColor: "rgba(220, 38, 38, 0.96)",
+                              color: "#fff",
+                            }}
                           >
-                            <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor" aria-hidden="true">
+                            <svg className="h-2.5 w-2.5" fill="none" viewBox="0 0 24 24" strokeWidth={2.4} stroke="currentColor" aria-hidden="true">
                               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                             </svg>
                           </button>

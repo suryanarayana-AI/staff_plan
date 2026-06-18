@@ -115,6 +115,7 @@ export type Auftrag = {
   collum: number;
   timeNeeded: number;
   kelebihan: number;
+  spareRegister: number | null;
   bemerkungen: string;
   titelblat: string;
   hotlink: string;
@@ -218,6 +219,7 @@ export type EmployeeSkillRating = {
   id: string;
   employeeId: string;
   skillId: string;
+  year: number;
   rating: number;
   ratingLabel: string;
 };

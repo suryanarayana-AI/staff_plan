@@ -248,6 +248,7 @@ def main() -> int:
             employee_ids.append(employee[0])
 
         existing_ratings = set()
+        matrix_year = datetime.now(timezone.utc).year
         skill_ids = list(skill_ids_by_name.values())
         if employee_ids and skill_ids:
             sql = f"""
@@ -255,8 +256,9 @@ def main() -> int:
                 from EmployeeSkill
                 where employeeId in ({placeholders(employee_ids)})
                   and skillId in ({placeholders(skill_ids)})
+                  and year = ?
             """
-            existing_ratings = set(cur.execute(sql, [*employee_ids, *skill_ids]).fetchall())
+            existing_ratings = set(cur.execute(sql, [*employee_ids, *skill_ids, matrix_year]).fetchall())
 
         inserted_ratings = 0
         skipped_existing_ratings = 0
@@ -272,13 +274,14 @@ def main() -> int:
                 cur.execute(
                     """
                     insert into EmployeeSkill
-                      (id, employeeId, skillId, rating, ratingLabel, createdAt, updatedAt)
-                    values (?, ?, ?, ?, ?, ?, ?)
+                      (id, employeeId, skillId, year, rating, ratingLabel, createdAt, updatedAt)
+                    values (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         f"excel_rating_{uuid4().hex}",
                         employee_id,
                         skill_id,
+                        matrix_year,
                         rating["rating"],
                         rating["ratingLabel"],
                         now,

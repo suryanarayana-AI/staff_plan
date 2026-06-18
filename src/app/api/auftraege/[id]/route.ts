@@ -84,6 +84,7 @@ const data: Record<string, unknown> = {};
   const intFields = [
     "budgetBL", "budgetPL", "budgetDS", "budgetMMU",
     "budget3D", "budget2D", "hoursTotal", "collum", "timeNeeded", "kelebihan",
+    "spareRegister",
   ];
 
   for (const f of intFields) {

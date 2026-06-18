@@ -52,6 +52,10 @@ function localDateOnly(value: string): Date | null {
 }
 
 export function getSpareRegisterDays(a: Auftrag): number | null {
+  if (typeof a.spareRegister === "number" && Number.isFinite(a.spareRegister)) {
+    return a.spareRegister;
+  }
+
   if (!a.tanggalMulai || !a.datenToAsia) return null;
 
   const start = localDateOnly(a.tanggalMulai);
@@ -62,7 +66,7 @@ export function getSpareRegisterDays(a: Auftrag): number | null {
   }
   start.setHours(0, 0, 0, 0);
   toBali.setHours(0, 0, 0, 0);
-  return Math.round((toBali.getTime() - start.getTime()) / 86400000);
+  return Math.round((start.getTime() - toBali.getTime()) / 86400000);
 }
 
 /**
