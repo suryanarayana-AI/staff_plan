@@ -40,18 +40,29 @@ function isEmpty(v: unknown): boolean {
   return s === "" || s === "-";
 }
 
+function localDateOnly(value: string): Date | null {
+  const bareIso = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (bareIso) {
+    const d = new Date(Number(bareIso[1]), Number(bareIso[2]) - 1, Number(bareIso[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
 export function getSpareRegisterDays(a: Auftrag): number | null {
   if (!a.tanggalMulai || !a.datenToAsia) return null;
 
-  const start = new Date(a.tanggalMulai);
-  const toBali = new Date(a.datenToAsia);
+  const start = localDateOnly(a.tanggalMulai);
+  const toBali = localDateOnly(a.datenToAsia);
 
-  if (Number.isNaN(start.getTime()) || Number.isNaN(toBali.getTime())) {
+  if (!start || !toBali) {
     return null;
   }
   start.setHours(0, 0, 0, 0);
   toBali.setHours(0, 0, 0, 0);
-  return Math.round((start.getTime() - toBali.getTime()) / 86400000);
+  return Math.round((toBali.getTime() - start.getTime()) / 86400000);
 }
 
 /**

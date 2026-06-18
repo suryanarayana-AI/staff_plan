@@ -821,7 +821,6 @@ export default function AuftraegePage() {
               </span>
               <div className="flex gap-1">
                 {overtime && <span className="rounded text-[10px] font-bold leading-none px-1 py-0.5 bg-red-500/20 text-red-700 dark:text-red-300">OT</span>}
-                {activeTab !== "AUFTRAG" && isOverdate(a) && <span className="rounded text-[10px] font-bold leading-none px-1 py-0.5 bg-orange-500/20 text-orange-700 dark:text-orange-300">OD</span>}
               </div>
             </div>
           );
