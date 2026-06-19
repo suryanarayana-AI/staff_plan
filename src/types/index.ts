@@ -4,6 +4,7 @@ export type Employee = {
   position: string;
   status: string;
   order: number;
+  startDate?: string | null;
 };
 
 export type Project = {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import type { Employee } from "@/types";
 
@@ -55,6 +55,30 @@ const fieldStyle: React.CSSProperties = {
   color: "var(--input-text)",
 };
 
+const POSITION_ALL = "__ALL__";
+const POSITION_NONE = "__NO_POSITION__";
+
+function positionLabel(position: string): string {
+  return position.trim() || "No Position";
+}
+
+function dateInputValue(value?: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+}
+
+function compactDate(value?: string | null): string {
+  const input = dateInputValue(value);
+  if (!input) return "";
+  const [year, month, day] = input.split("-");
+  return `${day}.${month}.${year.slice(-2)}`;
+}
+
+function startDatePayload(value: string): string | null {
+  return value ? `${value}T00:00:00.000Z` : null;
+}
+
 // ── Detail / Edit Panel ───────────────────────────────────────────────────────
 
 function DetailPanel({
@@ -71,6 +95,7 @@ function DetailPanel({
   const isNew = !employee;
   const [name, setName]         = useState(employee?.name ?? "");
   const [position, setPosition] = useState(employee?.position ?? "");
+  const [startDate, setStartDate] = useState(dateInputValue(employee?.startDate));
   const [status, setStatus]     = useState(employee?.status ?? "ACTIVE");
   const [saving, setSaving]     = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -81,6 +106,7 @@ function DetailPanel({
   useEffect(() => {
     setName(employee?.name ?? "");
     setPosition(employee?.position ?? "");
+    setStartDate(dateInputValue(employee?.startDate));
     setStatus(employee?.status ?? "ACTIVE");
     setErr("");
   }, [employee]);
@@ -92,14 +118,14 @@ function DetailPanel({
       if (isNew) {
         const res = await fetch("/api/employees", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: name.trim(), position: position.trim() }),
+          body: JSON.stringify({ name: name.trim(), position: position.trim(), startDate: startDatePayload(startDate) }),
         });
         if (!res.ok) throw new Error();
         onSaved(await res.json());
       } else {
         const res = await fetch(`/api/employees/${employee.id}`, {
           method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: name.trim(), position: position.trim(), status }),
+          body: JSON.stringify({ name: name.trim(), position: position.trim(), startDate: startDatePayload(startDate), status }),
         });
         if (!res.ok) throw new Error();
         onSaved(await res.json());
@@ -151,6 +177,9 @@ function DetailPanel({
           <Avatar name={name || employee.name} size={44} />
           <div className="min-w-0">
             <p className="text-sm font-semibold truncate" style={{ color: "var(--text-primary)" }}>{employee.name}</p>
+            <p className="text-[11px] truncate mt-1" style={{ color: "var(--text-disabled)" }}>
+              Date Join: {compactDate(employee.startDate) || "-"}
+            </p>
             <p className="text-xs truncate mt-0.5" style={{ color: "var(--text-muted)" }}>{employee.position || "—"}</p>
           </div>
           <div className="ml-auto shrink-0"><StatusBadge status={employee.status} /></div>
@@ -176,6 +205,17 @@ function DetailPanel({
             onKeyDown={e => { if (e.key === "Enter") void handleSave(); }}
             className={fieldCls} style={fieldStyle}
           />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Date Join</label>
+          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} disabled={busy}
+            className={fieldCls} style={fieldStyle}
+          />
+          {startDate && (
+            <p className="mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Format data: {compactDate(startDate)}
+            </p>
+          )}
         </div>
         {!isNew && (
           <div>
@@ -246,7 +286,7 @@ export default function EmployeesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading]     = useState(true);
   const [search, setSearch]       = useState("");
-  const [hideInactive, setHideInactive]       = useState(false);
+  const [positionFilter, setPositionFilter]   = useState(POSITION_ALL);
   const [groupByPosition, setGroupByPosition] = useState(false);
   const [selected, setSelected]   = useState<Employee | null | "new">(null);
 
@@ -261,14 +301,40 @@ export default function EmployeesPage() {
 
   useEffect(() => { void fetchAll(); }, [fetchAll]);
 
+  const positionOptions = useMemo(() => {
+    const options = new Map<string, { value: string; label: string; count: number }>();
+
+    for (const employee of employees) {
+      const trimmed = employee.position?.trim() ?? "";
+      const value = trimmed ? trimmed.toLowerCase() : POSITION_NONE;
+      const existing = options.get(value);
+
+      if (existing) {
+        existing.count += 1;
+      } else {
+        options.set(value, {
+          value,
+          label: positionLabel(trimmed),
+          count: 1,
+        });
+      }
+    }
+
+    return [...options.values()].sort((a, b) => (
+      a.value === POSITION_NONE ? 1 : b.value === POSITION_NONE ? -1 : a.label.localeCompare(b.label)
+    ));
+  }, [employees]);
+
   const filtered = employees
     .filter((e) => {
-      if (hideInactive && e.status !== "ACTIVE") return false;
-      if (search) {
-        const q = search.toLowerCase();
-        return e.name.toLowerCase().includes(q) || e.position.toLowerCase().includes(q);
-      }
-      return true;
+      const employeePosition = e.position?.trim() ?? "";
+      const employeePositionValue = employeePosition ? employeePosition.toLowerCase() : POSITION_NONE;
+      if (positionFilter !== POSITION_ALL && employeePositionValue !== positionFilter) return false;
+
+      const q = search.trim().toLowerCase();
+      if (!q) return true;
+
+      return e.name.toLowerCase().includes(q) || e.position.toLowerCase().includes(q);
     })
     .sort((a, b) => a.order - b.order);
 
@@ -277,7 +343,7 @@ export default function EmployeesPage() {
     ? (() => {
         const map = new Map<string, Employee[]>();
         for (const e of filtered) {
-          const key = e.position?.trim() || "No Position";
+          const key = positionLabel(e.position ?? "");
           if (!map.has(key)) map.set(key, []);
           map.get(key)!.push(e);
         }
@@ -287,14 +353,14 @@ export default function EmployeesPage() {
       })()
     : [{ label: "", items: filtered }];
 
-  const inactiveCount = employees.filter((e) => e.status !== "ACTIVE").length;
+  const filtersActive = Boolean(search.trim() || positionFilter !== POSITION_ALL);
 
   const handleSaved = (emp: Employee) => {
     setEmployees((prev) => {
       const idx = prev.findIndex((e) => e.id === emp.id);
       return idx >= 0 ? prev.map((e) => e.id === emp.id ? emp : e) : [...prev, emp];
     });
-    setSelected(emp);
+    setSelected(null);
   };
 
   const handleDeleted = (id: string) => {
@@ -367,8 +433,26 @@ export default function EmployeesPage() {
             />
           </div>
 
+          <div className="relative">
+            <svg className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5"
+              style={{ color: "var(--text-muted)" }} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 7.5h18M6.75 12h10.5M10.5 16.5h3" />
+            </svg>
+            <select value={positionFilter} onChange={e => setPositionFilter(e.target.value)}
+              className="h-8 w-full rounded-md pl-8 pr-8 text-[11px] outline-none transition-colors focus:ring-1 focus:ring-blue-500"
+              style={{ background: "var(--bg-subtle)", border: "1px solid var(--border)", color: "var(--input-text)" }}
+            >
+              <option value={POSITION_ALL}>All positions</option>
+              {positionOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label} ({option.count})
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Toolbar toggles */}
-          {/* Toolbar: view mode + hide inactive */}
+          {/* Toolbar: view mode + reset filters */}
           <div className="flex items-center justify-between gap-2">
             {/* List / Group segmented control */}
             <div className="flex gap-0.5 rounded-lg p-0.5" style={{ background: "var(--bg-subtle)", border: "1px solid var(--border)" }}>
@@ -392,25 +476,20 @@ export default function EmployeesPage() {
               ))}
             </div>
 
-            {/* Hide inactive — hanya tampil kalau ada inactive */}
-            {inactiveCount > 0 && (
+            {/* Reset filters */}
+            {filtersActive && (
               <button
-                onClick={() => setHideInactive((v) => !v)}
-                title={hideInactive ? `Show ${inactiveCount} inactive` : `Hide ${inactiveCount} inactive`}
+                onClick={() => { setSearch(""); setPositionFilter(POSITION_ALL); }}
+                title="Reset filters"
                 className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors"
-                style={hideInactive
-                  ? { color: "var(--text-secondary)", background: "var(--bg-muted)" }
-                  : { color: "var(--text-muted)" }}
+                style={{ color: "var(--text-secondary)", background: "var(--bg-muted)" }}
                 onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
-                onMouseLeave={e => { if (!hideInactive) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
+                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--bg-muted)"; }}
               >
                 <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                  {hideInactive
-                    ? <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
-                    : <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                  }
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
                 </svg>
-                <span className="tabular-nums">{inactiveCount}</span>
+                <span>Reset</span>
               </button>
             )}
           </div>
@@ -424,7 +503,7 @@ export default function EmployeesPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
               </svg>
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                {search ? `No results for "${search}"` : "No employees yet"}
+                {filtersActive ? "No employees match the current filters" : "No employees yet"}
               </p>
             </div>
           ) : (
