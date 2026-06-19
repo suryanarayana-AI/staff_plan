@@ -1,5 +1,10 @@
 "use client";
 
+/* eslint-disable react-hooks/refs --
+   Helper pill() menempelkan ref ke <button> sebagai anchor AnchoredPortal
+   (dropdown). Ref hanya DIPASANG, tidak pernah dibaca (.current) saat render,
+   jadi peringatan react-hooks/refs di sini false-positive. */
+
 import { useMemo, useRef, useState, type RefObject } from "react";
 import AnchoredPortal from "./AnchoredPortal";
 

@@ -8,8 +8,13 @@ export function useUndoRedo<T>(initialState: T) {
   const indexRef = useRef(index);
   const historyRef = useRef(history);
 
-  indexRef.current = index;
-  historyRef.current = history;
+  // Mirror state ke ref di EFFECT (bukan saat render) — menulis ref saat render
+  // melanggar react-hooks/refs. Handler (push/undo/redo) berjalan setelah commit,
+  // jadi tetap membaca nilai terbaru.
+  useEffect(() => {
+    indexRef.current = index;
+    historyRef.current = history;
+  });
 
   const current = history[index];
 

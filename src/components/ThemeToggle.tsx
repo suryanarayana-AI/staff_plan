@@ -11,7 +11,9 @@ export default function ThemeToggle({ collapsed = false }: ThemeToggleProps) {
   const { theme, setTheme, resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
-  // Avoid hydration mismatch — render setelah mount
+  // Avoid hydration mismatch — render setelah mount. Pola mount-guard standar;
+  // set-state-in-effect memang disengaja (false-positive untuk kasus hidrasi).
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setMounted(true), []);
   if (!mounted) return null;
 

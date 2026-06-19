@@ -675,7 +675,7 @@ export default function AuftragSlideOver({
       {/* Panel slide-in dari kanan */}
       <aside
         className="fixed top-0 right-0 z-50 h-full w-full max-w-[780px] shadow-2xl flex flex-col animate-slide-in-right"
-        style={{ background: "var(--background)", borderLeft: "1px solid var(--border)" }}
+        style={{ background: "var(--card)", borderLeft: "1px solid var(--border)" }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label={isCreate ? "Input Project Manual" : "Edit Project"}
@@ -705,9 +705,9 @@ export default function AuftragSlideOver({
           </button>
         </div>
 
-        {/* Content — scrollable */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-5">
-          <div className="card p-6 space-y-6">
+        {/* Content — scrollable. Konten langsung di atas surface panel (satu
+            container) — TANPA .card pembungkus lagi agar tidak kotak-dalam-kotak. */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-6">
             {/* Header: title + action buttons */}
             <div className="flex items-center justify-between flex-wrap gap-3">
               <h2 className="font-medium text-base">{isCreate ? "Input Project Manual" : "Detail Project"}</h2>
@@ -891,9 +891,8 @@ export default function AuftragSlideOver({
                 </section>
               ))}
             </div>
-          </div>
 
-          {/* Footer aksi — di luar card, di bawah */}
+          {/* Footer aksi — di bawah konten */}
           {!isCreate && onDelete && (
           <div className="mt-4 flex items-center gap-2 flex-wrap">
             <button

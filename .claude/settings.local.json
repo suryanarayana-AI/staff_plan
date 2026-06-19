@@ -66,7 +66,9 @@
       "PowerShell(& \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" --help 2>&1; Write-Output \"`n===== subcommands \\(jika ada\\) =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" help 2>&1 | Select-Object -First 60)",
       "PowerShell(Set-Location \"D:\\\\PROJECT\\\\staff_plan\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --dry-run -v 2>&1 | Select-Object -First 120)",
       "PowerShell(Set-Location \"D:\\\\PROJECT\\\\staff_plan\"; Write-Output \"===== --show =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --show 2>&1 | Select-Object -First 30; Write-Output \"`n===== dry-run + auto-patch \\(preview lengkap\\) =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --dry-run --auto-patch -v 2>&1 | Select-Object -First 60)",
-      "Bash(rtk grep *)"
+      "Bash(rtk grep *)",
+      "Bash(rtk read *)",
+      "Bash(rtk git *)"
     ]
   },
   "prefersReducedMotion": true

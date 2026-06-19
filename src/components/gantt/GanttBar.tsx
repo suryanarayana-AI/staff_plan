@@ -104,6 +104,8 @@ export default function GanttBar({
   const positionKey = `${x}:${y}:${width}`;
   useEffect(() => {
     if (committedPos !== null && dragTypeRef.current === null) {
+      // reset state saat prop (positionKey) berubah — disengaja di effect.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCommittedPos(null);
     }
   }, [positionKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -173,6 +175,9 @@ export default function GanttBar({
     }
   }, [config, getEmployeeAtClientY, getSnappedYOffset, onDragOverEmployee, setOffset]);
 
+  // React Compiler tak bisa mempertahankan memoization callback ini (membaca
+  // ref + setter dari hook); useCallback sengaja dipertahankan.
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
     const type = dragTypeRef.current;
     if (!type) return;
