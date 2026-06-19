@@ -10,6 +10,10 @@ import { getSpareRegisterDays } from "@/lib/auftragSort";
 import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/lib/colors";
 
+// Preset opsi LOD (Level of Detail) — saran cepat di dropdown. Field tetap
+// bisa diketik manual (free text) lewat ComboboxInput kalau user mau custom.
+const LOD_OPTIONS = ["1:20", "1:50", "1:100", "1:200", "1:500"] as const;
+
 // SideEditPanel + ProjectDetailFields port dari webapp/web/src/components/.
 // Pattern webapp 100%:
 //   • Slim header: "Edit project" + projectNo · name + X
@@ -379,6 +383,21 @@ function FieldInput({
     return <MultiStaffPicker value={value} onChange={onChange} />;
   }
 
+  // Field "lod" → ComboboxInput dengan preset LOD (1:20 … 1:500), tetap bisa
+  // diketik manual untuk skala custom.
+  if (String(key) === "lod") {
+    return (
+      <ComboboxInput
+        value={value}
+        options={LOD_OPTIONS}
+        onChange={onChange}
+        placeholder="Pilih atau ketik manual…"
+        className={baseCls}
+        style={borderStyle}
+      />
+    );
+  }
+
   // Specialist fields → ComboboxInput dengan preset options
   const specialistOpts = SPECIALIST_OPTIONS[String(key)];
   if (specialistOpts) {
@@ -551,6 +570,13 @@ export default function AuftragSlideOver({
           key === "datenToAsia" ? val : next.datenToAsia,
           key === "tanggalMulai" ? val : next.tanggalMulai
         );
+      } else if (key === "hoursTotal") {
+        // Auto-isi Collum = Hours / 8 (1 collum = 8 jam kerja). Kosong jika Hours kosong/invalid.
+        const hours = Number(val);
+        next.collum =
+          val.trim() !== "" && Number.isFinite(hours)
+            ? String(Math.round((hours / 8) * 100) / 100)
+            : "";
       }
       return next;
     });

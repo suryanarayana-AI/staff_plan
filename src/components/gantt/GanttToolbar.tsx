@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import type { ViewMode, Employee, Project, GanttConfig } from "@/types";
 import { LEAVE_COLORS, ASSIGNMENT_COLORS, getPeriodLabel } from "@/lib/gantt-utils";
+import SearchableSelect from "./SearchableSelect";
 
 type Props = {
   viewMode: ViewMode;
@@ -325,28 +326,17 @@ export default function GanttToolbar({
         </svg>
 
         {[
-          { value: filterEmployeeId, onChange: onFilterEmployeeChange, placeholder: "All Employees", options: employees.map(e => ({ value: e.id, label: e.name })) },
-          { value: filterProjectId, onChange: onFilterProjectChange, placeholder: "All Projects", options: projects.map(p => ({ value: p.id, label: projectDisplayName(p) })) },
-        ].map(({ value, onChange, placeholder, options }, idx) => (
-          <div key={idx} className="relative">
-            <select
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              className="h-7 rounded-md pr-6 pl-2.5 text-xs appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-colors"
-              style={value
-                ? { border: "1px solid #93c5fd", background: "var(--nav-active-bg)", color: "var(--nav-active-text)", fontWeight: "500" }
-                : { border: "1px solid var(--input-border)", background: "var(--input-bg)", color: "var(--input-text)" }
-              }
-            >
-              <option value="">{placeholder}</option>
-              {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2">
-              <svg className="h-3 w-3" style={{ color: value ? "#3b82f6" : "var(--text-muted)" }} fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-              </svg>
-            </div>
-          </div>
+          { value: filterEmployeeId, onChange: onFilterEmployeeChange, placeholder: "All Employees", searchPlaceholder: "Cari karyawan…", options: employees.map(e => ({ value: e.id, label: e.name })) },
+          { value: filterProjectId, onChange: onFilterProjectChange, placeholder: "All Projects", searchPlaceholder: "Cari proyek…", options: projects.map(p => ({ value: p.id, label: projectDisplayName(p) })) },
+        ].map(({ value, onChange, placeholder, searchPlaceholder, options }, idx) => (
+          <SearchableSelect
+            key={idx}
+            value={value}
+            onChange={onChange}
+            placeholder={placeholder}
+            searchPlaceholder={searchPlaceholder}
+            options={options}
+          />
         ))}
 
         {hasActiveFilters && (
