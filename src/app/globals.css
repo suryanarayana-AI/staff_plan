@@ -16,6 +16,7 @@
   --bg-muted:        #e5e7eb;
   --border:          #e5e7eb;
   --border-subtle:   #f3f4f6;
+  --border-sidebar:  #e5e7eb;
   --text-primary:    #111827;
   --text-secondary:  #6b7280;
   --text-muted:      #9ca3af;
@@ -41,8 +42,15 @@
   --bg-elevated:     #1e2130;
   --bg-subtle:       #252836;
   --bg-muted:        #2d3148;
-  --border:          #232638;
-  --border-subtle:   #1e2130;
+  /* Border dark mode — SEIMBANG (bukan semua dikontraskan):
+     · --border        = separator struktural (outline card, garis header/
+       toolbar, sidebar) → cukup terlihat.
+     · --border-subtle = garis padat & berulang (grid tabel, divider antar
+       baris) → sengaja lebih halus agar tidak ramai.
+     Sebelumnya #232638/#1e2130 nyaris menyatu dengan surface (tak terlihat). */
+  --border:          #2e3445;
+  --border-subtle:   #242a38;
+  --border-sidebar:  #2e3445;
   --text-primary:    #f1f5f9;
   --text-secondary:  #94a3b8;
   --text-muted:      #64748b;
@@ -52,7 +60,7 @@
   --nav-hover-bg:    #252836;
   --nav-hover-text:  #f1f5f9;
   --input-bg:        #1e2130;
-  --input-border:    #2d3148;
+  --input-border:    #333a4c;
   --input-text:      #f1f5f9;
   --weekend-bg:      rgba(120,53,15,0.15);
   --today-bg:        rgba(30,58,95,0.3);
@@ -104,7 +112,9 @@
   --bg-sidebar:      var(--card);
   --bg-subtle:       var(--background);
   --bg-muted:        color-mix(in srgb, var(--foreground) 8%, var(--card));
-  --border-subtle:   var(--border);
+  /* SEIMBANG: subtle lebih halus dari --border (campuran ke arah surface),
+     dipakai grid tabel & divider baris agar tidak terlalu ramai. */
+  --border-subtle:   color-mix(in srgb, var(--border) 45%, var(--card));
   --text-primary:    var(--foreground);
   --text-secondary:  color-mix(in srgb, var(--foreground) 62%, var(--card));
   --text-muted:      color-mix(in srgb, var(--foreground) 42%, var(--card));
@@ -134,7 +144,7 @@
   --background: #0f1117;
   --foreground: #f1f5f9;
   --card:       #1e2130;
-  --border:     #232638;
+  --border:     #2e3445;
   /* nav-active dark: biru lebih terang supaya kontras di atas card gelap
      (mirror :root.dark global: --nav-active-bg #1e3a5f / text #60a5fa). */
   --nav-active-bg:   color-mix(in srgb, #3b82f6 22%, var(--card));
@@ -145,12 +155,12 @@
   border: 1px solid var(--border);
   border-radius: 0.75rem;
 }
-/* Grid vertikal (webapp pakai border-r di tiap sel). Garis horizontal
-   di-handle inline oleh DataTable (border-bottom = var(--border-subtle) yang
-   di scope ini = var(--border)), jadi TIDAK ada border-top di sini supaya
-   tidak dobel. */
+/* Grid vertikal pakai --border-subtle (garis halus) — grid padat tidak perlu
+   kontras tinggi. Garis horizontal antar baris juga --border-subtle (di-handle
+   inline oleh DataTable). Outline card & garis bawah header tetap pakai --border
+   (lebih terlihat). TIDAK ada border-top di sini supaya tidak dobel. */
 .auftraege-app table th,
-.auftraege-app table td { border-right: 1px solid var(--border); }
+.auftraege-app table td { border-right: 1px solid var(--border-subtle); }
 
 @keyframes slide-in-right {
   from { transform: translateX(100%); }
