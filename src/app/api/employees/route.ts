@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+function parseStartDate(value: unknown): Date | null {
+  if (typeof value !== "string" || !value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export async function GET() {
   const employees = await prisma.employee.findMany({
     orderBy: { order: "asc" },
@@ -14,6 +20,7 @@ export async function POST(req: NextRequest) {
     data: {
       name: body.name,
       position: body.position || "",
+      startDate: parseStartDate(body.startDate),
       order: body.order ?? 0,
     },
   });
