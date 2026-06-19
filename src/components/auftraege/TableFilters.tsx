@@ -8,6 +8,15 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
 import AnchoredPortal from "./AnchoredPortal";
 
+// Ikon funnel — gaya selaras dgn ikon toolbar lain (h-3.5, stroke-2, 24-grid).
+function FilterIcon() {
+  return (
+    <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3c2.755 0 5.455.232 8.083.678.533.09.917.556.917 1.096v1.044a2.25 2.25 0 0 1-.659 1.591l-5.432 5.432a2.25 2.25 0 0 0-.659 1.591v2.927a2.25 2.25 0 0 1-1.244 2.013L9.75 21v-6.568a2.25 2.25 0 0 0-.659-1.591L3.659 7.409A2.25 2.25 0 0 1 3 5.818V4.774c0-.54.384-1.006.917-1.096A48.32 48.32 0 0 1 12 3Z" />
+    </svg>
+  );
+}
+
 // TableFilters port pattern dari webapp/web/src/components/TableFilters.tsx.
 // Pill-based filter UI:
 //   • Pill aktif = filter applied (Koord / Format / Bereichs / Doc Type)
@@ -305,6 +314,7 @@ export default function TableFilters({
   if (filters.format.length === 0)          availableToAdd.push({ key: "format",          label: "Format" });
   if (filters.coordinator.length === 0)     availableToAdd.push({ key: "coordinator",     label: "Coordinator" });
   if (filters.docType === "")               availableToAdd.push({ key: "docType",         label: "Jenis Dokumen" });
+  if (filters.dateFrom === "" && filters.dateTo === "") availableToAdd.push({ key: "dateRange", label: "Date Range" });
 
   // Helper render pill — DRY karena semua pill share style
   function pill({
@@ -398,38 +408,30 @@ export default function TableFilters({
           onClear: () => update("docType", ""),
         })}
 
-      {/* Pill: Date range */}
-      {(filters.dateFrom !== "" || filters.dateTo !== "") ? (
+      {/* Pill: Date range — tampil hanya saat aktif; saat kosong masuk ke
+          dropdown "+ Tambah filter" supaya selaras dengan filter lain. */}
+      {(filters.dateFrom !== "" || filters.dateTo !== "") &&
         pill({
           refAttr: dateRangeRef,
           label: dateFieldLabel,
           valueText: `${filters.dateFrom || "..."} - ${filters.dateTo || "..."}`,
           onOpen: () => setActive(active === "dateRange" ? null : "dateRange"),
           onClear: () => onChange({ ...filters, dateFrom: "", dateTo: "" }),
-        })
-      ) : (
-        <button
-          ref={dateRangeRef}
-          type="button"
-          onClick={() => setActive(active === "dateRange" ? null : "dateRange")}
-          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-full border border-dashed opacity-70 hover:opacity-100 hover:border-blue-500/60 transition-all"
-          style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
-        >
-          <span>Date Filter</span>
-        </button>
-      )}
+        })}
 
-      {/* "+ Tambah filter" */}
+      {/* Tombol Filter — desain selaras dgn tombol sekunder toolbar (Export dsb):
+          h-7, rounded-md, border solid, bg card, hover nav-hover-bg, ikon + teks. */}
       {availableToAdd.length > 0 && (
         <button
           ref={addRef}
           type="button"
           onClick={() => setActive(active === "add" ? null : "add")}
-          className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded-full border border-dashed opacity-60 hover:opacity-100 hover:border-blue-500/60 transition-all"
+          title="Tambah filter"
+          className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border bg-[var(--card)] px-3 text-xs font-medium transition-colors hover:bg-[var(--nav-hover-bg)]"
           style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
         >
-          <span>+</span>
-          <span>{hasAny ? "Filter" : "Tambah Filter"}</span>
+          <FilterIcon />
+          <span>Filter</span>
         </button>
       )}
 
@@ -501,7 +503,7 @@ export default function TableFilters({
 
       {active === "dateRange" && (
         <AnchoredPortal
-          anchorRef={dateRangeRef}
+          anchorRef={(filters.dateFrom !== "" || filters.dateTo !== "") ? dateRangeRef : addRef}
           onClose={() => setActive(null)}
         >
           <DateRangeContent
