@@ -1267,9 +1267,20 @@ function HeatmapView({
 
   const frozenDividerShadow = "8px 0 14px -12px rgba(0, 0, 0, 0.9)";
   const headerShadow = "0 10px 18px -16px rgba(0, 0, 0, 0.9)";
+  const matrixCellWidth = 64;
+  const matrixCellHeight = 30;
+  const frozenColumnsWidth = 42 + 130 + 90;
 
   return (
-    <table className="border-separate border-spacing-0">
+    <table className="border-separate border-spacing-0" style={{ tableLayout: "fixed", width: frozenColumnsWidth + cols.length * matrixCellWidth }}>
+      <colgroup>
+        <col style={{ width: 42, minWidth: 42, maxWidth: 42 }} />
+        <col style={{ width: 130, minWidth: 130, maxWidth: 130 }} />
+        <col style={{ width: 90, minWidth: 90, maxWidth: 90 }} />
+        {cols.map((col, ci) => (
+          <col key={`${col.skillName}-${ci}`} style={{ width: matrixCellWidth, minWidth: matrixCellWidth, maxWidth: matrixCellWidth }} />
+        ))}
+      </colgroup>
       <thead className="sticky top-0 z-50" style={{ backgroundColor: "var(--bg-sidebar)", boxShadow: headerShadow}}>
         {/* Row 1: Schwierigkeit */}
         <tr>
@@ -1279,7 +1290,7 @@ function HeatmapView({
           </th>
           {cols.map((col, ci) => (
             <th key={ci} className="px-1 py-1 text-center text-[10px] font-bold min-w-[64px]"
-              style={{ backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
+              style={{ width: matrixCellWidth, minWidth: matrixCellWidth, maxWidth: matrixCellWidth, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
               {col.schwierigkeit}
             </th>
           ))}
@@ -1321,7 +1332,9 @@ function HeatmapView({
                 className="px-1 py-1.5 text-center text-[10px] font-bold cursor-pointer hover:brightness-95 transition-all"
                 style={{
                   backgroundColor: darkenHeaderColor(col.subBg, 0.58, 1),
-                  minWidth: 64,
+                  width: matrixCellWidth,
+                  minWidth: matrixCellWidth,
+                  maxWidth: matrixCellWidth,
                   border: "1px solid rgba(255, 255, 255, 0.12)",
                   color: "#F8FAFC",
                 }}
@@ -1342,7 +1355,12 @@ function HeatmapView({
             style={{ minWidth: 130, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>Staff</th>
           <th className="sticky left-[172px] z-50 px-2 py-1.5 text-[10px] font-bold text-left uppercase"
             style={{ minWidth: 90, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border)", boxShadow: frozenDividerShadow, color: "var(--text-muted)" }}>Jabatan</th>
-          {cols.map((_, ci) => <th key={ci} style={{ backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)" }} />)}
+          {cols.map((_, ci) => (
+            <th
+              key={ci}
+              style={{ width: matrixCellWidth, minWidth: matrixCellWidth, maxWidth: matrixCellWidth, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)" }}
+            />
+          ))}
         </tr>
       </thead>
 
@@ -1354,17 +1372,17 @@ function HeatmapView({
             <tr key={emp.id}
               onMouseEnter={() => onHoverRow(empIdx)} onMouseLeave={() => onHoverRow(-1)}>
               <td className="sticky left-0 z-30 px-2 py-1.5 text-center text-[10px] font-medium"
-                style={{ backgroundColor: rowBg, border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
+                style={{ width: 42, minWidth: 42, maxWidth: 42, height: matrixCellHeight, backgroundColor: rowBg, border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
                 {empIdx + 1}
               </td>
               <td className="sticky left-[42px] z-30 px-2 py-1.5 cursor-pointer group"
-                style={{ backgroundColor: rowBg, border: "1px solid var(--border-subtle)" }}
+                style={{ width: 130, minWidth: 130, maxWidth: 130, height: matrixCellHeight, backgroundColor: rowBg, border: "1px solid var(--border-subtle)" }}
                 onClick={() => onEmployeeClick(emp)}>
-                <div className="text-xs font-semibold group-hover:text-blue-600 transition-colors" style={{ color: "var(--text-primary)" }}>{emp.name}</div>
+                <div className="truncate text-xs font-semibold group-hover:text-blue-600 transition-colors" style={{ color: "var(--text-primary)" }}>{emp.name}</div>
               </td>
               <td className="sticky left-[172px] z-30 px-2 py-1.5"
-                style={{ backgroundColor: rowBg, border: "1px solid var(--border-subtle)", boxShadow: frozenDividerShadow }}>
-                <div className="text-[10px]" style={{ color: "var(--text-muted)" }}>{emp.position || "-"}</div>
+                style={{ width: 90, minWidth: 90, maxWidth: 90, height: matrixCellHeight, backgroundColor: rowBg, border: "1px solid var(--border-subtle)", boxShadow: frozenDividerShadow }}>
+                <div className="truncate text-[10px]" style={{ color: "var(--text-muted)" }}>{emp.position || "-"}</div>
               </td>
 
               {cols.map((col, ci) => {
@@ -1384,7 +1402,7 @@ function HeatmapView({
                 return (
                   <td key={ci}
                     className={`relative text-center transition-all duration-300 ${readOnly ? "cursor-default" : "cursor-pointer"} ${isDirtyCell ? "ring-2 ring-inset ring-amber-400" : ""} ${isHighlightedCell ? "ring-2 ring-inset ring-green-400" : ""} ${isDeleteActionOpen ? "ring-2 ring-inset ring-red-300" : ""} ${isColHovered && isRowHovered ? "ring-2 ring-inset ring-blue-300" : ""}`}
-                    style={{ minWidth: 64, border: "1px solid var(--border-subtle)" }}
+                    style={{ width: matrixCellWidth, minWidth: matrixCellWidth, maxWidth: matrixCellWidth, height: matrixCellHeight, border: "1px solid var(--border-subtle)" }}
                     onMouseEnter={() => onHoverCol(ci)}
                     onMouseLeave={() => onHoverCol(-1)}
                     onClick={() => {
@@ -1417,11 +1435,11 @@ function HeatmapView({
                       <input ref={inputRef} defaultValue={val.display}
                         onBlur={(e) => onInputBlur(emp.id, col.skillName, e.target.value)}
                         onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") (e.target as HTMLInputElement).blur(); }}
-                        className="w-full px-1 py-1.5 text-center text-xs font-bold border-0 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-blue-100 dark:bg-blue-950/80"
+                        className="h-full w-full px-1 text-center text-xs font-bold border-0 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-blue-100 dark:bg-blue-950/80"
                         maxLength={1} onClick={(e) => e.stopPropagation()} />
                     ) : (
                       <>
-                        <div className="px-1 py-1.5 text-xs font-bold transition-colors" style={{
+                        <div className="flex h-full w-full items-center justify-center px-1 text-xs font-bold leading-none transition-colors" style={{
                           backgroundColor: val.rating > 0 || val.label ? colorInfo.bg : "transparent",
                           color: val.rating > 0 || val.label ? colorInfo.text : "var(--text-disabled)",
                         }}>
