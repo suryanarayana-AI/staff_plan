@@ -69,7 +69,21 @@
       "Bash(rtk grep *)",
       "Bash(rtk read *)",
       "Bash(rtk git *)",
-      "Bash(rtk tsc *)"
+      "Bash(rtk tsc *)",
+      "Bash(rtk ls *)",
+      "Bash(rtk find *)",
+      "Bash(rtk lint *)",
+      "Bash(rtk npx *)",
+      "Bash(xargs cat)",
+      "Bash(rtk proxy *)",
+      "Bash(findstr -i option)",
+      "Bash(rtk wc *)",
+      "Bash(rtk prisma *)",
+      "Bash(node node_modules/prisma/build/index.js db push)",
+      "Bash(node node_modules/prisma/build/index.js generate)",
+      "PowerShell(Get-CimInstance *)",
+      "Bash(cd /d D:\\\\PROJECT\\\\staff_plan)",
+      "Bash(rtk gh *)"
     ]
   },
   "prefersReducedMotion": true
