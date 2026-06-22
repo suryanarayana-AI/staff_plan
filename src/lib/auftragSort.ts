@@ -25,7 +25,7 @@ const DATE_KEYS = new Set<string>([
 
 const NUMBER_KEYS = new Set<string>([
   "budgetBL", "budgetPL", "budgetDS", "budgetMMU", "budget3D", "budget2D",
-  "hoursTotal", "collum", "timeNeeded", "kelebihan", "spareRegister",
+  "hoursTotal", "collum", "timeNeeded", "kelebihan", "spareRegister", "selisihMulai",
 ]);
 
 export function getColumnType(key: string): "date" | "number" | "string" {
@@ -51,11 +51,7 @@ function localDateOnly(value: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-export function getSpareRegisterDays(a: Auftrag): number | null {
-  if (typeof a.spareRegister === "number" && Number.isFinite(a.spareRegister)) {
-    return a.spareRegister;
-  }
-
+export function getSelisihMulaiDays(a: Auftrag): number | null {
   if (!a.tanggalMulai || !a.datenToAsia) return null;
 
   const start = localDateOnly(a.tanggalMulai);
@@ -69,12 +65,17 @@ export function getSpareRegisterDays(a: Auftrag): number | null {
   return Math.round((start.getTime() - toBali.getTime()) / 86400000);
 }
 
+export function getSpareRegisterDays(a: Auftrag): number | null {
+  return getSelisihMulaiDays(a);
+}
+
 /**
  * Compare dua Auftrag berdasarkan field + arah. Empty selalu ke akhir.
  */
 export function compareAuftrag(a: Auftrag, b: Auftrag, field: string, dir: SortDir): number {
-  const av = field === "spareRegister" ? getSpareRegisterDays(a) : (a as unknown as Record<string, unknown>)[field];
-  const bv = field === "spareRegister" ? getSpareRegisterDays(b) : (b as unknown as Record<string, unknown>)[field];
+  const isSelisihMulai = field === "selisihMulai" || field === "spareRegister";
+  const av = isSelisihMulai ? getSelisihMulaiDays(a) : (a as unknown as Record<string, unknown>)[field];
+  const bv = isSelisihMulai ? getSelisihMulaiDays(b) : (b as unknown as Record<string, unknown>)[field];
 
   const aEmpty = isEmpty(av);
   const bEmpty = isEmpty(bv);

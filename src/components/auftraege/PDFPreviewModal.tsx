@@ -285,6 +285,7 @@ export default function PDFPreviewModal({ initial, filename, saving, onCancel, o
                         onChange={(next) => updateField(f.key, next)}
                         placeholder="Pilih atau ketik…"
                         className="w-full px-2.5 py-1.5 rounded-md text-sm border outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        historyKey={`specialist:${f.key}`}
                         style={{ background: "var(--input-bg)", color: "var(--input-text)", borderColor: "var(--border)" } as React.CSSProperties}
                       />
                     ) : (

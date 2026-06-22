@@ -867,6 +867,7 @@ export default function MatrixPage() {
               groups={visibleGroups}
               cols={activeCols}
               isAllTab={isAllTab}
+              
               skillIdMap={skillIdMap}
               ratings={ratings}
               dirty={dirty}
@@ -1024,7 +1025,6 @@ export default function MatrixPage() {
     </div>
   );
 }
-
 
 // ═══════════════════════════════════════════════════════════
 // HEATMAP VIEW
@@ -1211,7 +1211,6 @@ function ColumnFilterPopover({
     </div>
   );
 }
-
 
 function HeatmapView({
   employees, groups, cols, skillIdMap, ratings, dirty,

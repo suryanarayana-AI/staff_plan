@@ -127,7 +127,7 @@ function extractModalFields(d: Record<string, unknown>): Record<string, unknown>
   const out: Record<string, unknown> = {};
 
   for (const [key, type] of EXTRACT_FIELD_TYPES) {
-    if (key === "auftragNr" || !has(d, key)) continue;
+    if (key === "auftragNr" || key === "selisihMulai" || !has(d, key)) continue;
 
     if (type === "number") {
       out[key] = n(d[key]);

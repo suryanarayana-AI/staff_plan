@@ -17,7 +17,7 @@ import type { Auftrag } from "@/types";
 
 export type ColType = "text" | "number" | "date" | "boolean";
 
-export type AuftragColumnKey = keyof Auftrag | "spareRegister";
+export type AuftragColumnKey = keyof Auftrag | "selisihMulai";
 
 export type Col = {
   key: AuftragColumnKey;
@@ -47,7 +47,7 @@ export const AUFTRAG_COLUMNS: Col[] = [
   { key: "kelebihan",         label: "",                group: "KELEBIHAN",     width: 100, type: "number" },
   { key: "titelblat",         label: "",                group: "Titelblat",     width: 95  },
   { key: "tanggalMulai",      label: "",                group: "Tanggal Mulai", width: 100, type: "date" },
-  { key: "spareRegister",     label: "",                group: "SPARE REGISTER",width: 120, type: "number" },
+  { key: "selisihMulai",      label: "",                group: "Selisih Mulai",width: 120, type: "number" },
   { key: "postScript",        label: "",                group: "Post Script",   width: 110 },
   { key: "coordinatorManual", label: "",                group: "Koordinat Ex",  width: 120 },
   { key: "highlightInfo",     label: "",                group: "HIGHLIGHT INFO",width: 130 },
@@ -71,7 +71,7 @@ export const PROJECT_INFO_COLUMNS: Col[] = [
   { key: "overdateNote",    label: "",                group: "OVERDATE",      width: 100, type: "date" },
   { key: "titelblat",       label: "",                group: "Titelblat",     width: 95  },
   { key: "tanggalMulai",    label: "",                group: "Tanggal Mulai", width: 100, type: "date" },
-  { key: "spareRegister",   label: "",                group: "SPARE REGISTER",width: 120, type: "number" },
+  { key: "selisihMulai",    label: "",                group: "Selisih Mulai",width: 120, type: "number" },
   { key: "hotlink",         label: "",                group: "Hotlink",       width: 90  },
   { key: "specialistAtap",     label: "Atap",         group: "Specialist",    width: 90  },
   { key: "specialistFenster",  label: "Jendela/Pintu",group: "Specialist",    width: 110 },

@@ -18,7 +18,7 @@ import {
   sortStorageKey,
   isSortable,
   getColumnType,
-  getSpareRegisterDays,
+  getSelisihMulaiDays,
 } from "@/lib/auftragSort";
 import { columnsForStatus, STICKY_KEYS, type Col } from "@/lib/auftragColumns";
 import { copyRowsForExcel, type CopyRow } from "@/lib/clipboardCopy";
@@ -675,7 +675,7 @@ export default function AuftraegePage() {
   // string→string; empty→null (di-handle empties-last oleh DataTable). Setara
   // compareAuftrag.
   const sortValueOf = useCallback((col: Col, a: Auftrag): string | number | Date | null => {
-    if (String(col.key) === "spareRegister") return getSpareRegisterDays(a);
+    if (String(col.key) === "selisihMulai") return getSelisihMulaiDays(a);
     const v = (a as unknown as Record<string, unknown>)[String(col.key)];
     if (v === null || v === undefined || v === "") return null;
     const t = getColumnType(String(col.key));
@@ -866,18 +866,18 @@ export default function AuftraegePage() {
           </span>
         ) : <span className="font-mono text-xs" style={{ color: "var(--text-disabled)" }}>–</span> };
       }
-      if (key === "spareRegister") {
+      if (key === "selisihMulai") {
         return {
           ...common,
           align: "right",
           cell: (a) => {
-            const days = getSpareRegisterDays(a);
+            const days = getSelisihMulaiDays(a);
             if (days === null) return <span style={{ color: "var(--text-disabled)" }}>-</span>;
             return (
               <span
                 className={`font-mono text-xs font-semibold ${days < 0 ? "text-red-600 dark:text-red-400" : ""}`}
                 style={days < 0 ? undefined : { color: "var(--text-secondary)" }}
-                title="TO BALI - TANGGAL MULAI"
+                title="Tanggal Mulai - To Bali"
               >
                 {days} hari
               </span>
