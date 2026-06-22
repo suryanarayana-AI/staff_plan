@@ -6,7 +6,7 @@ import type { Auftrag } from "@/types";
 import InfoBadge from "./InfoBadge";
 import ComboboxInput from "./ComboboxInput";
 import MultiStaffPicker from "./MultiStaffPicker";
-import { getSpareRegisterDays } from "@/lib/auftragSort";
+import { getSelisihMulaiDays } from "@/lib/auftragSort";
 import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/lib/colors";
 
@@ -23,7 +23,7 @@ import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/
 
 // ── Field definitions (port FIELD_GROUPS webapp) ───────────────────────────
 type FieldType = "text" | "number" | "date" | "textarea" | "readonly" | "boolean";
-type VirtualFieldKey = "spareRegister";
+type VirtualFieldKey = "selisihMulai";
 type FieldKey = keyof Auftrag | VirtualFieldKey;
 type FieldDef = [label: string, key: FieldKey, type?: FieldType];
 type FieldGroup = { title: string; fields: FieldDef[] };
@@ -66,7 +66,7 @@ const FIELD_GROUPS: FieldGroup[] = [
       ["Overtime",        "overtimeNote"],
       ["Time Needed",     "timeNeeded",   "number"],
       ["Kelebihan",       "kelebihan",    "number"],
-      ["Spare Register", "spareRegister", "number"],
+      ["Selisih Mulai", "selisihMulai", "readonly"],
     ],
   },
   {
@@ -130,7 +130,7 @@ const PROJECT_INFO_FIELD_GROUPS: FieldGroup[] = [
       ["Hours", "hoursTotal", "number"], 
       ["Collum", "collum", "number"],
       ["Tanggal Mulai", "tanggalMulai", "date"],
-      ["Spare Register", "spareRegister", "number"],
+      ["Selisih Mulai", "selisihMulai", "readonly"],
     ],
   },
   {
@@ -176,7 +176,7 @@ const ALL_FIELDS: FieldDef[] = [
 const AUFTRAG_FIELD_KEYS = new Set<string>([
   "projektNo", "projektname",
   "format", "bereichsleitung", "video", "lod",
-  "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai", "spareRegister",
+  "datenToAsia", "datenFromAsia", "datenabgabe", "tanggalMulai", "selisihMulai",
   "hoursTotal", "collum", "timeNeeded", "kelebihan",
   "titelblat", "postScript", "highlightInfo",
   "coordinator", "coordinatorManual",
@@ -251,7 +251,7 @@ function dateToIso(s: string): string | null {
   return d ? dateToStableIso(d) : null;
 }
 
-function spareRegisterFromDates(datenToAsia: string | null | undefined, tanggalMulai: string | null | undefined): string {
+function selisihMulaiFromDates(datenToAsia: string | null | undefined, tanggalMulai: string | null | undefined): string {
   const toBali = dateFromValue(datenToAsia);
   const start = dateFromValue(tanggalMulai);
   if (!toBali || !start) return "";
@@ -380,6 +380,7 @@ function FieldInput({
         onChange={onChange}
         placeholder="Pilih atau ketik manual…"
         className={baseCls}
+        historyKey={`specialist:${String(key)}`}
       />
     );
   }
@@ -492,11 +493,9 @@ export default function AuftragSlideOver({
     const o: Record<string, string> = { rowColor: auftrag?.rowColor ?? "" };
     if (auftrag) {
       for (const [, key] of ALL_FIELDS) {
-        if (key === "spareRegister") {
-          const days = typeof auftrag.spareRegister === "number"
-            ? auftrag.spareRegister
-            : getSpareRegisterDays(auftrag);
-          o.spareRegister = days === null ? "" : String(days);
+        if (key === "selisihMulai") {
+          const days = getSelisihMulaiDays(auftrag);
+          o.selisihMulai = days === null ? "" : String(days);
           continue;
         }
         const v = key === "projektNo" && !auftrag.projektNo ? auftrag.auftragNr : auftrag[key];
@@ -537,7 +536,7 @@ export default function AuftragSlideOver({
     setValues((v) => {
       const next = { ...v, [key]: val };
       if (key === "datenToAsia" || key === "tanggalMulai") {
-        next.spareRegister = spareRegisterFromDates(
+        next.selisihMulai = selisihMulaiFromDates(
           key === "datenToAsia" ? val : next.datenToAsia,
           key === "tanggalMulai" ? val : next.tanggalMulai
         );
@@ -582,18 +581,7 @@ export default function AuftragSlideOver({
     const patch: Record<string, unknown> = {};
     for (const [, key, type] of ALL_FIELDS) {
       const k = String(key);
-      if (k === "spareRegister") {
-        if (!isCreate && values[k] === initial[k]) continue;
-        if ((values[k] ?? "").trim() === "") {
-          patch.spareRegister = null;
-        } else {
-          const n = Number(values[k]);
-          if (!Number.isFinite(n)) {
-            setError(`Field "${k}" harus angka`);
-            return;
-          }
-          patch.spareRegister = n;
-        }
+      if (k === "selisihMulai") {
         continue;
       }
       if (!isCreate && values[k] === initial[k]) continue;

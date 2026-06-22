@@ -62,7 +62,7 @@ type ProjectInfoUpdateTarget = {
   extractedCount: number;
 };
 
-type FieldDef = { key: string; label: string; type: "text" | "number" | "date" | "combobox" | "boolean"; options?: readonly string[] };
+type FieldDef = { key: string; label: string; type: "text" | "number" | "date" | "combobox" | "boolean" | "readonly"; options?: readonly string[] };
 
 
 // Helper status auftrag - tidak ditimpa
@@ -126,6 +126,7 @@ function fieldsFromColumns(cols: Col[]): FieldDef[] {
   return cols.map((c) => {
     const key = String(c.key);
     const label = c.label || c.group || key;
+    if (key === "selisihMulai") return { key, label, type: "readonly" };
     const specOpts = SPECIALIST_OPTIONS[key];
     if (specOpts) return { key, label, type: "combobox", options: specOpts };
     const type: FieldDef["type"] =
@@ -179,6 +180,15 @@ function dateTextToValue(v: string): string | null {
   if (!v.trim()) return "";
   const d = dateFromValue(v);
   return d ? d.toISOString() : null;
+}
+
+function selisihMulaiFromData(d: Record<string, unknown>): string {
+  const toBali = dateFromValue(d.datenToAsia);
+  const start = dateFromValue(d.tanggalMulai);
+  if (!toBali || !start) return "";
+  toBali.setHours(0, 0, 0, 0);
+  start.setHours(0, 0, 0, 0);
+  return String(Math.round((start.getTime() - toBali.getTime()) / 86400000));
 }
 
 function DateTextInput({
@@ -406,6 +416,7 @@ export default function ExtractModal({
       const cleaned = Object.fromEntries(
         Object.entries(extracted as Extracted).filter(([k]) => !k.startsWith("_")),
       );
+      cleaned.selisihMulai = selisihMulaiFromData(cleaned);
 
       const isVideoExtract =
         String(cleaned.format ?? "").trim().toLowerCase() === "video" ||
@@ -479,7 +490,14 @@ export default function ExtractModal({
   }, [parseFile, defaultDocType]);
 
   function updateField(id: string, key: string, value: unknown) {
-    setEntries((prev) => prev.map((e) => e.id === id ? { ...e, data: { ...e.data, [key]: value } } : e));
+    setEntries((prev) => prev.map((e) => {
+      if (e.id !== id) return e;
+      const data = { ...e.data, [key]: value };
+      if (key === "datenToAsia" || key === "tanggalMulai") {
+        data.selisihMulai = selisihMulaiFromData(data);
+      }
+      return { ...e, data };
+    }));
   }
   function setDocType(id: string, docType: Entry["docType"]) {
     setEntries((prev) => prev.map((e) => e.id === id ? { ...e, docType } : e));
@@ -704,11 +722,14 @@ export default function ExtractModal({
     // baris konsisten dengan UI extract.
     const items = doneEntries.map((e) => {
       const d = e.data!;
+      const persistedData = Object.fromEntries(
+        Object.entries(d).filter(([key]) => key !== "selisihMulai"),
+      );
       const status = e.docType === "project_info" ? "PROJECT_INFO" : "AUFTRAG";
       return {
         filename: e.file.name,
         data: {
-          ...d,
+          ...persistedData,
           docType: e.docType,
           status,
           // Biarkan auftragNr kosong kalau memang gagal di-parse — server akan
@@ -1065,7 +1086,14 @@ export default function ExtractModal({
                                 />
                               )}
                             </label>
-                            {isKoord ? (
+                            {f.type === "readonly" ? (
+                              <div
+                                className="px-1.5 py-1 text-xs rounded border font-mono opacity-80"
+                                style={{ borderColor: "var(--border)", background: "var(--background)", color: "var(--text-secondary)" }}
+                              >
+                                {raw === null || raw === undefined || raw === "" ? "-" : String(raw)}
+                              </div>
+                            ) : isKoord ? (
                               <div className="flex items-center gap-1">
                                 <MultiStaffPicker
                                   value={typeof raw === "string" ? raw : (raw ? String(raw) : "")}
@@ -1101,6 +1129,7 @@ export default function ExtractModal({
                               <ComboboxInput value={typeof raw === "string" ? raw : (raw ? String(raw) : "")}
                                 options={f.options ?? []} onChange={(next) => updateField(e.id, f.key, next)}
                                 placeholder="Pilih / ketik…" className="px-1.5 py-1 text-xs rounded border w-full"
+                                historyKey={`specialist:${f.key}`}
                                 style={{ borderColor: "var(--border)", background: "var(--input-bg)", color: "var(--input-text)" } as React.CSSProperties} />
                             ) : f.type === "boolean" ? (
                               <select
