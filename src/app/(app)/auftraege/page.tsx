@@ -57,6 +57,22 @@ type TabKey = typeof TABS[number]["key"];
 type MoveProjectKind = "regular" | "video" | "manual";
 type PendingMove = { ids: string[]; targetStatus: string };
 
+function createEmptyAuftragFilters(): AuftragFilterState {
+  return {
+    ...EMPTY_AUFTRAG_FILTERS,
+    bereichsleitung: [],
+    format: [],
+    coordinator: [],
+    processStatuses: [],
+  };
+}
+
+function createFiltersByTab(): Record<TabKey, AuftragFilterState> {
+  return Object.fromEntries(
+    TABS.map((tab) => [tab.key, createEmptyAuftragFilters()])
+  ) as Record<TabKey, AuftragFilterState>;
+}
+
 // Webapp-style ring badges (lihat webapp/web/src/app/page.tsx STATUS_COLOR).
 // Border-only + text-color + transparent bg → terlihat ringan, sesuai design
 // webapp. Hover state ditangani lewat opacity.
@@ -457,8 +473,8 @@ export default function AuftraegePage() {
   const [activeTab,          setActiveTab]          = useState<TabKey>("AUFTRAG");
   // Search inline dihapus — gunakan Ctrl+K Command Palette saja (single
   // source of truth, sesuai pola webapp).
-  // Filter state — webapp TableFilters pattern (multi-select + docType).
-  const [filters, setFilters] = useState<AuftragFilterState>(EMPTY_AUFTRAG_FILTERS);
+  // Filter state per tab proses — filter Auftrag/Ready/dst. tidak saling menimpa.
+  const [filtersByTab, setFiltersByTab] = useState<Record<TabKey, AuftragFilterState>>(createFiltersByTab);
   const [showLateOnly,       setShowLateOnly]       = useState(false);
   const [density,            setDensity]            = useState<Density>("comfortable");
   const [extractOpen,        setExtractOpen]        = useState(false);
@@ -494,6 +510,13 @@ export default function AuftraegePage() {
     () => (selectedId ? auftraege.find((a) => a.id === selectedId) ?? null : null),
     [selectedId, auftraege],
   );
+  const filters = filtersByTab[activeTab] ?? EMPTY_AUFTRAG_FILTERS;
+  const setActiveTabFilters = useCallback((next: AuftragFilterState) => {
+    setFiltersByTab((prev) => ({
+      ...prev,
+      [activeTab]: next,
+    }));
+  }, [activeTab]);
   const pendingMoveItems = useMemo(
     () => pendingMove
       ? pendingMove.ids
@@ -562,7 +585,8 @@ export default function AuftraegePage() {
     [...new Set(auftraege.map((a) => koordOf(a)).filter(Boolean))].sort(), [auftraege]);
 
   const filtered = useMemo(() => {
-    let list = auftraege.filter((a) => a.status === activeTab);
+    const statusSet = new Set(filters.processStatuses.length > 0 ? filters.processStatuses : [activeTab]);
+    let list = auftraege.filter((a) => statusSet.has(a.status));
     if (filters.bereichsleitung.length > 0) {
       const set = new Set(filters.bereichsleitung);
       list = list.filter((a) => set.has(a.bereichsleitung));
@@ -1567,7 +1591,8 @@ export default function AuftraegePage() {
           {/* Filter (pill/dropdown ringkas) */}
           <TableFilters
             filters={filters}
-            onChange={setFilters}
+            onChange={setActiveTabFilters}
+            activeStatus={activeTab}
             bereichsOptions={allBereichs}
             formatOptions={allFormats}
             coordinatorOptions={allCoordinators}

@@ -32,6 +32,7 @@ export type AuftragFilterState = {
   format: string[];
   coordinator: string[];
   docType: string; // "" | "auftrag" | "project_info"
+  processStatuses: string[]; // kosong = tab aktif
   dateField: AuftragDateFilterField;
   dateFrom: string;
   dateTo: string;
@@ -46,11 +47,21 @@ const DATE_FILTER_FIELDS: Array<{ value: AuftragDateFilterField; label: string }
   { value: "tanggalMulai", label: "TANGGAL MULAI" },
 ];
 
+const PROCESS_FILTER_OPTIONS = [
+  { value: "AUFTRAG", label: "Auftrag" },
+  { value: "PROJECT_INFO", label: "Project Info" },
+  { value: "READY", label: "Ready" },
+  { value: "ON_PROCESS", label: "On Process" },
+  { value: "NILAI_STAFF", label: "Nilai Staff" },
+  { value: "SELESAI", label: "Selesai" },
+] as const;
+
 export const EMPTY_AUFTRAG_FILTERS: AuftragFilterState = {
   bereichsleitung: [],
   format: [],
   coordinator: [],
   docType: "",
+  processStatuses: [],
   dateField: "datenFromAsia",
   dateFrom: "",
   dateTo: "",
@@ -62,6 +73,7 @@ export function isAuftragFiltersActive(f: AuftragFilterState): boolean {
     f.format.length > 0 ||
     f.coordinator.length > 0 ||
     f.docType !== "" ||
+    f.processStatuses.length > 0 ||
     f.dateFrom !== "" ||
     f.dateTo !== ""
   );
@@ -199,17 +211,35 @@ function DocTypeContent({
 // ── Date-range popover content (TO BALI) ─────────────────────────────────
 // Port webapp DateRangeContent: draft state, apply saat popover close.
 function DateRangeContent({
-  field, from, to, onApply, onClear,
+  activeStatus, processStatuses, field, from, to, onApply, onClear,
 }: {
+  activeStatus: string;
+  processStatuses: string[];
   field: AuftragDateFilterField;
   from: string;
   to: string;
-  onApply: (field: AuftragDateFilterField, from: string, to: string) => void;
+  onApply: (processStatuses: string[], field: AuftragDateFilterField, from: string, to: string) => void;
   onClear: () => void;
 }) {
+  const [draftProcesses, setDraftProcesses] = useState<string[]>(
+    processStatuses.length > 0 ? processStatuses : [activeStatus]
+  );
   const [draftField, setDraftField] = useState<AuftragDateFilterField>(field);
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
+
+  function toggleProcess(status: string) {
+    setDraftProcesses((prev) =>
+      prev.includes(status)
+        ? prev.filter((item) => item !== status)
+        : [...prev, status]
+    );
+  }
+
+  function appliedProcesses(): string[] {
+    if (draftProcesses.length === 1 && draftProcesses[0] === activeStatus) return [];
+    return draftProcesses;
+  }
 
   return (
     <div
@@ -221,7 +251,32 @@ function DateRangeContent({
         <div className="mt-0.5 text-[10px] opacity-50">Filter project berdasarkan rentang tanggal.</div>
       </div>
       <div className="space-y-1 text-xs">
-        <label className="block text-[10px] uppercase tracking-widest opacity-55">Tanggal yang dicek</label>
+        <label className="block text-[10px] uppercase tracking-widest opacity-55">Pilih Tab proses</label>
+        <div
+          className="max-h-36 overflow-y-auto rounded border py-1"
+          style={{ background: "var(--input-bg)", borderColor: "var(--border)" }}
+        >
+          {PROCESS_FILTER_OPTIONS.map((item) => (
+            <label
+              key={item.value}
+              className="flex cursor-pointer items-center gap-2 px-2 py-1.5 transition-colors"
+              style={{ color: "var(--input-text)" }}
+              onMouseEnter={e => { (e.currentTarget as HTMLLabelElement).style.background = "var(--nav-hover-bg)"; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLLabelElement).style.background = ""; }}
+            >
+              <input
+                type="checkbox"
+                checked={draftProcesses.includes(item.value)}
+                onChange={() => toggleProcess(item.value)}
+                className="cursor-pointer accent-blue-600"
+              />
+              <span>{item.value === activeStatus ? `${item.label} (tab aktif)` : item.label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-1 text-xs">
+        <label className="block text-[10px] uppercase tracking-widest opacity-55">Tanggal yang difilter</label>
         <select
           value={draftField}
           onChange={(e) => setDraftField(e.target.value as AuftragDateFilterField)}
@@ -234,7 +289,7 @@ function DateRangeContent({
         </select>
       </div>
       <div className="space-y-1 text-xs">
-        <label className="block text-[10px] uppercase tracking-widest opacity-55">From</label>
+        <label className="block text-[10px] uppercase tracking-widest opacity-55">- From</label>
         <input
           type="date"
           value={draftFrom}
@@ -244,7 +299,7 @@ function DateRangeContent({
         />
       </div>
       <div className="space-y-1 text-xs">
-        <label className="block text-[10px] uppercase tracking-widest opacity-55">To</label>
+        <label className="block text-[10px] uppercase tracking-widest opacity-55">- To</label>
         <input
           type="date"
           value={draftTo}
@@ -264,7 +319,7 @@ function DateRangeContent({
         </button>
         <button
           type="button"
-          onClick={() => onApply(draftField, draftFrom, draftTo)}
+          onClick={() => onApply(appliedProcesses(), draftField, draftFrom, draftTo)}
           className="rounded bg-blue-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-blue-700"
         >
           Apply
@@ -280,12 +335,14 @@ type ActivePopover = "bereichsleitung" | "format" | "coordinator" | "docType" | 
 export default function TableFilters({
   filters,
   onChange,
+  activeStatus,
   bereichsOptions,
   formatOptions,
   coordinatorOptions,
 }: {
   filters: AuftragFilterState;
   onChange: (next: AuftragFilterState) => void;
+  activeStatus: string;
   bereichsOptions: string[];
   formatOptions: string[];
   coordinatorOptions: string[];
@@ -314,7 +371,9 @@ export default function TableFilters({
   if (filters.format.length === 0)          availableToAdd.push({ key: "format",          label: "Format" });
   if (filters.coordinator.length === 0)     availableToAdd.push({ key: "coordinator",     label: "Coordinator" });
   if (filters.docType === "")               availableToAdd.push({ key: "docType",         label: "Jenis Dokumen" });
-  if (filters.dateFrom === "" && filters.dateTo === "") availableToAdd.push({ key: "dateRange", label: "Date Range" });
+  if (filters.processStatuses.length === 0 && filters.dateFrom === "" && filters.dateTo === "") {
+    availableToAdd.push({ key: "dateRange", label: "Date Filter" });
+  }
 
   // Helper render pill — DRY karena semua pill share style
   function pill({
@@ -355,7 +414,19 @@ export default function TableFilters({
     auftrag: "Auftrag",
     project_info: "Project Info",
   };
+  const processLabels = filters.processStatuses
+    .map((status) => PROCESS_FILTER_OPTIONS.find((item) => item.value === status)?.label ?? status);
+  const processLabelText =
+    processLabels.length === 0
+      ? ""
+      : processLabels.length === 1
+        ? processLabels[0]
+        : `${processLabels.length} proses`;
   const dateFieldLabel = DATE_FILTER_FIELDS.find((item) => item.value === filters.dateField)?.label ?? "DATE";
+  const dateProcessLabel = processLabelText ? `${processLabelText} / ${dateFieldLabel}` : dateFieldLabel;
+  const dateRangeValue = filters.dateFrom !== "" || filters.dateTo !== ""
+    ? `${filters.dateFrom || "..."} - ${filters.dateTo || "..."}`
+    : "Semua tanggal";
 
   return (
     <div className="flex items-center gap-1.5 flex-wrap">
@@ -410,13 +481,13 @@ export default function TableFilters({
 
       {/* Pill: Date range — tampil hanya saat aktif; saat kosong masuk ke
           dropdown "+ Tambah filter" supaya selaras dengan filter lain. */}
-      {(filters.dateFrom !== "" || filters.dateTo !== "") &&
+      {(filters.processStatuses.length > 0 || filters.dateFrom !== "" || filters.dateTo !== "") &&
         pill({
           refAttr: dateRangeRef,
-          label: dateFieldLabel,
-          valueText: `${filters.dateFrom || "..."} - ${filters.dateTo || "..."}`,
+          label: filters.processStatuses.length > 0 ? "Proses" : dateFieldLabel,
+          valueText: filters.processStatuses.length > 0 ? `${dateProcessLabel} - ${dateRangeValue}` : dateRangeValue,
           onOpen: () => setActive(active === "dateRange" ? null : "dateRange"),
-          onClear: () => onChange({ ...filters, dateFrom: "", dateTo: "" }),
+          onClear: () => onChange({ ...filters, processStatuses: [], dateFrom: "", dateTo: "" }),
         })}
 
       {/* Tombol Filter — desain selaras dgn tombol sekunder toolbar (Export dsb):
@@ -503,19 +574,21 @@ export default function TableFilters({
 
       {active === "dateRange" && (
         <AnchoredPortal
-          anchorRef={(filters.dateFrom !== "" || filters.dateTo !== "") ? dateRangeRef : addRef}
+          anchorRef={(filters.processStatuses.length > 0 || filters.dateFrom !== "" || filters.dateTo !== "") ? dateRangeRef : addRef}
           onClose={() => setActive(null)}
         >
           <DateRangeContent
+            activeStatus={activeStatus}
+            processStatuses={filters.processStatuses}
             field={filters.dateField}
             from={filters.dateFrom}
             to={filters.dateTo}
-            onApply={(field, from, to) => {
-              onChange({ ...filters, dateField: field, dateFrom: from, dateTo: to });
+            onApply={(processStatuses, field, from, to) => {
+              onChange({ ...filters, processStatuses, dateField: field, dateFrom: from, dateTo: to });
               setActive(null);
             }}
             onClear={() => {
-              onChange({ ...filters, dateFrom: "", dateTo: "" });
+              onChange({ ...filters, processStatuses: [], dateFrom: "", dateTo: "" });
               setActive(null);
             }}
           />
