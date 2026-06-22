@@ -25,6 +25,7 @@ import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor, PROJECT_COLOR_PALETTE } from "@/lib/colors";
 import { AUFTRAG_COLUMNS, PROJECT_INFO_COLUMNS, type Col } from "@/lib/auftragColumns";
 import { isProjectVideoIdentity, isSameProjectName } from "@/lib/auftragFormat";
+import { businessDayDiff } from "@/lib/auftragSort";
 import ConfirmDialog from "@/components/ConfirmDialog";
 
 type Extracted = Record<string, unknown>;
@@ -183,12 +184,11 @@ function dateTextToValue(v: string): string | null {
 }
 
 function selisihMulaiFromData(d: Record<string, unknown>): string {
-  const toBali = dateFromValue(d.datenToAsia);
-  const start = dateFromValue(d.tanggalMulai);
-  if (!toBali || !start) return "";
-  toBali.setHours(0, 0, 0, 0);
-  start.setHours(0, 0, 0, 0);
-  return String(Math.round((start.getTime() - toBali.getTime()) / 86400000));
+  const days = businessDayDiff(
+    typeof d.datenToAsia === "string" ? d.datenToAsia : null,
+    typeof d.tanggalMulai === "string" ? d.tanggalMulai : null,
+  );
+  return days === null ? "" : String(days);
 }
 
 function DateTextInput({
