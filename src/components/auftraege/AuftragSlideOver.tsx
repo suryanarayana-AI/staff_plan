@@ -6,7 +6,7 @@ import type { Auftrag } from "@/types";
 import InfoBadge from "./InfoBadge";
 import ComboboxInput from "./ComboboxInput";
 import MultiStaffPicker from "./MultiStaffPicker";
-import { getSelisihMulaiDays } from "@/lib/auftragSort";
+import { businessDayDiff, getSelisihMulaiDays } from "@/lib/auftragSort";
 import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/lib/colors";
 
@@ -256,12 +256,8 @@ function dateToIso(s: string): string | null {
 }
 
 function selisihMulaiFromDates(datenToAsia: string | null | undefined, tanggalMulai: string | null | undefined): string {
-  const toBali = dateFromValue(datenToAsia);
-  const start = dateFromValue(tanggalMulai);
-  if (!toBali || !start) return "";
-  toBali.setHours(0, 0, 0, 0);
-  start.setHours(0, 0, 0, 0);
-  return String(Math.round((start.getTime() - toBali.getTime()) / 86400000));
+  const days = businessDayDiff(datenToAsia, tanggalMulai);
+  return days === null ? "" : String(days);
 }
 
 // pickUniqueColor + PROJECT_COLOR_PALETTE di-import dari @/lib/colors —
