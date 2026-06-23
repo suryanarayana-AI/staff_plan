@@ -867,7 +867,7 @@ export default function AuftraegePage() {
           </span>
         ) : <span className="font-mono text-xs" style={{ color: "var(--text-disabled)" }}>–</span> };
       }
-      if (key === "selisihMulai") {
+      if (key === "selisihMulai" || key === "spareRegister") {
         return {
           ...common,
           align: "right",
