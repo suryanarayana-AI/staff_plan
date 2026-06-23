@@ -59,7 +59,17 @@
       "Bash(git switch *)",
       "Bash(git commit -m 'docs: tambah CONTRIBUTING.md \\(panduan kolaborasi Git/GitHub\\)' -m 'Panduan alur GitHub Flow untuk tim: branch per tugas, PR ke master, review & *)",
       "Bash(git stash *)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(rtk git *)",
+      "Bash(rtk grep *)",
+      "Bash(rtk tsc *)",
+      "Bash(grep -iE \"SelisihMulai|auftragSort|AuftragSlideOver|auftraege.page|auftraege\\\\\\\\\\\\\\\\page\")",
+      "Bash(python -c ' *)",
+      "Bash(rtk ls *)",
+      "Bash(rtk read *)",
+      "Bash(python -c \"import json,sys; d=json.load\\(sys.stdin\\); print\\('name:',d.get\\('name'\\)\\); print\\('scripts:',json.dumps\\(d.get\\('scripts',{}\\),indent=2\\)\\); print\\('deps:',list\\(d.get\\('dependencies',{}\\).keys\\(\\)\\)\\)\")",
+      "Bash(cd \"/d/PROJECT/staff_plan\" && echo \"=== README ===\" && rtk read README.md && echo \"\" && echo \"=== src/app routes ===\" && find src/app -maxdepth 2 -type d | sort)",
+      "Bash(rtk find *)"
     ]
   }
 }
