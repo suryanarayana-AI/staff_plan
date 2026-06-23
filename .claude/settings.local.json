@@ -54,25 +54,12 @@
       "Bash(git reset *)",
       "Bash(git commit -m 'Planning Gantt: professional weekend handling, drag fixes + UI refinements' -m 'Gantt / weekend handling \\(model standar profesional: 1 tugas = 1 bar\\): *)",
       "Bash(git push *)",
+      "Bash(git commit -m 'Fix: restore continuous bar across weekends + GanttGrid projects prop' -m '- GanttBar: re-apply penghapusan notch weekend \\(ter-revert saat merge\\). Bar *)",
       "Bash(git fetch *)",
-      "Bash(git branch *)",
-      "PowerShell($conns = Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue; if \\($conns\\) { $pids = $conns.OwningProcess | Sort-Object -Unique; foreach \\($procId in $pids\\) { try { Stop-Process -Id $procId -Force -ErrorAction Stop; Write-Output \"Killed PID $procId\" } catch { Write-Output \"Gagal kill $procId : $_\" } } } else { Write-Output \"Tidak ada listener di port 3000\" })",
-      "Bash(cd \"D:/PROJECT/staff_plan\")",
-      "Bash(echo '=== /api/__TRACKED_VAR__ ===')",
-      "Bash(curl -s -m 5 http://localhost:3000/api/__TRACKED_VAR__)",
-      "Bash(curl -s -m5 http://localhost:3000/api/skills)",
-      "Bash(node -e \"const p=require\\('./package.json'\\); console.log\\('scripts:',JSON.stringify\\(p.scripts,null,1\\)\\); console.log\\('next:',p.dependencies?.next\\); console.log\\('electron?',p.dependencies?.electron||p.devDependencies?.electron||'TIDAK ADA'\\); console.log\\('next-auth?',p.dependencies?.['next-auth']||'-'\\); console.log\\('prisma?',p.devDependencies?.prisma||p.dependencies?.prisma\\)\")",
-      "PowerShell(Write-Output \"===== install.sh =====\"; try { curl.exe -fsSL \"https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh\" } catch { \"GAGAL fetch install.sh: $_\" }; Write-Output \"\"; Write-Output \"===== releases/latest \\(assets\\) =====\"; try { $r = curl.exe -fsSL \"https://api.github.com/repos/rtk-ai/rtk/releases/latest\" | ConvertFrom-Json; \"tag: $\\($r.tag_name\\)\"; $r.assets | ForEach-Object { $_.name } } catch { \"GAGAL fetch releases: $_\" })",
-      "PowerShell(& \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" --help 2>&1; Write-Output \"`n===== subcommands \\(jika ada\\) =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" help 2>&1 | Select-Object -First 60)",
-      "PowerShell(Set-Location \"D:\\\\PROJECT\\\\staff_plan\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --dry-run -v 2>&1 | Select-Object -First 120)",
-      "PowerShell(Set-Location \"D:\\\\PROJECT\\\\staff_plan\"; Write-Output \"===== --show =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --show 2>&1 | Select-Object -First 30; Write-Output \"`n===== dry-run + auto-patch \\(preview lengkap\\) =====\"; & \"$HOME\\\\.local\\\\bin\\\\rtk.exe\" init --dry-run --auto-patch -v 2>&1 | Select-Object -First 60)",
-      "Bash(rtk grep *)",
-      "Bash(rtk read *)",
-      "Bash(rtk git *)",
-      "Bash(rtk tsc *)",
-      "Bash(grep -iE \"SelisihMulai|auftraege.page|auftraege\\\\\\\\\\\\\\\\page|AuftragSlideOver\")",
-      "Bash(grep -iE \"SelisihMulai|auftragSort|AuftragSlideOver|auftraege.page|auftraege\\\\\\\\\\\\\\\\page\")"
+      "Bash(git switch *)",
+      "Bash(git commit -m 'docs: tambah CONTRIBUTING.md \\(panduan kolaborasi Git/GitHub\\)' -m 'Panduan alur GitHub Flow untuk tim: branch per tugas, PR ke master, review & *)",
+      "Bash(git stash *)",
+      "Bash(git commit *)"
     ]
-  },
-  "prefersReducedMotion": true
+  }
 }
