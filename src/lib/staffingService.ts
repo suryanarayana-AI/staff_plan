@@ -293,7 +293,7 @@ export async function applyStaffing(
   for (const p of placements) unresolved += Math.max(0, p.allocatedColumns - p.placedColumns);
   const toWrite = placements.filter((p) => p.start && p.end && p.placedColumns > 0);
   const label = auftrag.projektNo || auftrag.auftragNr;
-
+  
   // Encode marker ke notes supaya Gantt bisa menggambar tanda ✕ (koor kumpul @
   // Send) + notasi Δ (planned-budget) tanpa mengubah pipeline Gantt:
   //   "[Staffing] <label>"                — anggota biasa

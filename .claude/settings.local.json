@@ -70,8 +70,20 @@
       "Bash(rtk read *)",
       "Bash(rtk git *)",
       "Bash(rtk tsc *)",
-      "Bash(grep -iE \"auftragSort|AuftragSlideOver|SelisihMulaiStrip|auftraege/page|auftraege\\\\\\\\\\\\\\\\page\")",
-      "Bash(grep -iE \"SelisihMulai|auftraege.page|auftraege\\\\\\\\\\\\\\\\page|AuftragSlideOver|auftragSort\")"
+      "Bash(rtk ls *)",
+      "Bash(rtk find *)",
+      "Bash(rtk lint *)",
+      "Bash(rtk npx *)",
+      "Bash(xargs cat)",
+      "Bash(rtk proxy *)",
+      "Bash(findstr -i option)",
+      "Bash(rtk wc *)",
+      "Bash(rtk prisma *)",
+      "Bash(node node_modules/prisma/build/index.js db push)",
+      "Bash(node node_modules/prisma/build/index.js generate)",
+      "PowerShell(Get-CimInstance *)",
+      "Bash(cd /d D:\\\\PROJECT\\\\staff_plan)",
+      "Bash(rtk gh *)"
     ]
   },
   "prefersReducedMotion": true

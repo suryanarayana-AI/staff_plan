@@ -60,7 +60,6 @@ function isWeekend(date: Date): boolean {
   return day === 0 || day === 6;
 }
 
-/** Selisih HARI KERJA (tanpa weekend) dari startValue ke endValue, bertanda. */
 export function businessDayDiff(startValue: string | null | undefined, endValue: string | null | undefined): number | null {
   if (!startValue || !endValue) return null;
 
