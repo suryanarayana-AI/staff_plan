@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * SelisihMulaiCell — angka "X hari kerja" di tabel + hover-card berisi strip
+ * SelisihMulaiCell — angka "X hari" di tabel + hover-card berisi strip
  * visual Selisih Mulai (port dari webapp).
  *
  * UX hover murni (tanpa perlu klik): arahkan kursor ke angka → popover muncul;
@@ -50,7 +50,7 @@ export default function SelisihMulaiCell({
         className={`font-mono text-xs font-semibold cursor-help ${days < 0 ? "text-red-600 dark:text-red-400" : ""}`}
         style={days < 0 ? undefined : { color: "var(--text-secondary)" }}
       >
-        {days} hari kerja
+        {days} hari
       </span>
 
       {open && (

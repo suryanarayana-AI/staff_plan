@@ -54,11 +54,9 @@ export default function SearchableSelect({
     };
   }, [open]);
 
-  // Reset query + fokus search box saat dropdown dibuka.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
+  // Fokus search box saat dropdown dibuka.
   useEffect(() => {
     if (!open) return;
-    setQuery("");
     const id = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(id);
   }, [open]);
@@ -72,7 +70,13 @@ export default function SearchableSelect({
     <div ref={wrapRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          setOpen((o) => {
+            const next = !o;
+            if (next) setQuery("");
+            return next;
+          });
+        }}
         title={value ? selectedLabel : placeholder}
         className="flex h-7 min-w-[130px] max-w-[200px] items-center gap-1.5 rounded-md pl-2.5 pr-1.5 text-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-colors"
         style={value

@@ -406,6 +406,7 @@ function createManualAuftragDraft(status: "AUFTRAG" | "PROJECT_INFO" = "AUFTRAG"
     collum: 0,
     timeNeeded: 0,
     kelebihan: 0,
+    spareRegister: null,
     bemerkungen: "",
     titelblat: "",
     hotlink: "",
@@ -866,7 +867,7 @@ export default function AuftraegePage() {
           </span>
         ) : <span className="font-mono text-xs" style={{ color: "var(--text-disabled)" }}>–</span> };
       }
-      if (key === "spareRegister") {
+      if (key === "selisihMulai" || key === "spareRegister") {
         return {
           ...common,
           align: "right",
@@ -1561,6 +1562,7 @@ export default function AuftraegePage() {
           <TableFilters
             filters={filters}
             onChange={setFilters}
+            activeStatus={activeTab}
             bereichsOptions={allBereichs}
             formatOptions={allFormats}
             coordinatorOptions={allCoordinators}
