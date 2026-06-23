@@ -18,14 +18,14 @@ import {
   sortStorageKey,
   isSortable,
   getColumnType,
-  getSelisihMulaiDays,
+  getSpareRegisterDays, 
 } from "@/lib/auftragSort";
 import { columnsForStatus, STICKY_KEYS, type Col } from "@/lib/auftragColumns";
 import { copyRowsForExcel, type CopyRow } from "@/lib/clipboardCopy";
 import DataTable, { type DTColumn, type Density } from "@/components/DataTable";
 import ExtractModal from "@/components/auftraege/ExtractModal";
 import TruncTip from "@/components/auftraege/TruncTip";
-import {
+import { 
   pushAction,
   performUndo,
   performRedo,
@@ -56,22 +56,6 @@ const TABS = [
 type TabKey = typeof TABS[number]["key"];
 type MoveProjectKind = "regular" | "video" | "manual";
 type PendingMove = { ids: string[]; targetStatus: string };
-
-function createEmptyAuftragFilters(): AuftragFilterState {
-  return {
-    ...EMPTY_AUFTRAG_FILTERS,
-    bereichsleitung: [],
-    format: [],
-    coordinator: [],
-    processStatuses: [],
-  };
-}
-
-function createFiltersByTab(): Record<TabKey, AuftragFilterState> {
-  return Object.fromEntries(
-    TABS.map((tab) => [tab.key, createEmptyAuftragFilters()])
-  ) as Record<TabKey, AuftragFilterState>;
-}
 
 // Webapp-style ring badges (lihat webapp/web/src/app/page.tsx STATUS_COLOR).
 // Border-only + text-color + transparent bg → terlihat ringan, sesuai design
@@ -421,7 +405,6 @@ function createManualAuftragDraft(status: "AUFTRAG" | "PROJECT_INFO" = "AUFTRAG"
     collum: 0,
     timeNeeded: 0,
     kelebihan: 0,
-    spareRegister: null,
     bemerkungen: "",
     titelblat: "",
     hotlink: "",
@@ -473,8 +456,8 @@ export default function AuftraegePage() {
   const [activeTab,          setActiveTab]          = useState<TabKey>("AUFTRAG");
   // Search inline dihapus — gunakan Ctrl+K Command Palette saja (single
   // source of truth, sesuai pola webapp).
-  // Filter state per tab proses — filter Auftrag/Ready/dst. tidak saling menimpa.
-  const [filtersByTab, setFiltersByTab] = useState<Record<TabKey, AuftragFilterState>>(createFiltersByTab);
+  // Filter state — webapp TableFilters pattern (multi-select + docType).
+  const [filters, setFilters] = useState<AuftragFilterState>(EMPTY_AUFTRAG_FILTERS);
   const [showLateOnly,       setShowLateOnly]       = useState(false);
   const [density,            setDensity]            = useState<Density>("comfortable");
   const [extractOpen,        setExtractOpen]        = useState(false);
@@ -510,13 +493,6 @@ export default function AuftraegePage() {
     () => (selectedId ? auftraege.find((a) => a.id === selectedId) ?? null : null),
     [selectedId, auftraege],
   );
-  const filters = filtersByTab[activeTab] ?? EMPTY_AUFTRAG_FILTERS;
-  const setActiveTabFilters = useCallback((next: AuftragFilterState) => {
-    setFiltersByTab((prev) => ({
-      ...prev,
-      [activeTab]: next,
-    }));
-  }, [activeTab]);
   const pendingMoveItems = useMemo(
     () => pendingMove
       ? pendingMove.ids
@@ -585,8 +561,7 @@ export default function AuftraegePage() {
     [...new Set(auftraege.map((a) => koordOf(a)).filter(Boolean))].sort(), [auftraege]);
 
   const filtered = useMemo(() => {
-    const statusSet = new Set(filters.processStatuses.length > 0 ? filters.processStatuses : [activeTab]);
-    let list = auftraege.filter((a) => statusSet.has(a.status));
+    let list = auftraege.filter((a) => a.status === activeTab);
     if (filters.bereichsleitung.length > 0) {
       const set = new Set(filters.bereichsleitung);
       list = list.filter((a) => set.has(a.bereichsleitung));
@@ -699,7 +674,7 @@ export default function AuftraegePage() {
   // string→string; empty→null (di-handle empties-last oleh DataTable). Setara
   // compareAuftrag.
   const sortValueOf = useCallback((col: Col, a: Auftrag): string | number | Date | null => {
-    if (String(col.key) === "selisihMulai") return getSelisihMulaiDays(a);
+    if (String(col.key) === "spareRegister") return getSpareRegisterDays(a);
     const v = (a as unknown as Record<string, unknown>)[String(col.key)];
     if (v === null || v === undefined || v === "") return null;
     const t = getColumnType(String(col.key));
@@ -890,18 +865,18 @@ export default function AuftraegePage() {
           </span>
         ) : <span className="font-mono text-xs" style={{ color: "var(--text-disabled)" }}>–</span> };
       }
-      if (key === "selisihMulai") {
+      if (key === "spareRegister") {
         return {
           ...common,
           align: "right",
           cell: (a) => {
-            const days = getSelisihMulaiDays(a);
+            const days = getSpareRegisterDays(a);
             if (days === null) return <span style={{ color: "var(--text-disabled)" }}>-</span>;
             return (
               <span
                 className={`font-mono text-xs font-semibold ${days < 0 ? "text-red-600 dark:text-red-400" : ""}`}
                 style={days < 0 ? undefined : { color: "var(--text-secondary)" }}
-                title="Tanggal Mulai - To Bali"
+                title="TO BALI - TANGGAL MULAI"
               >
                 {days} hari
               </span>
@@ -940,7 +915,7 @@ export default function AuftraegePage() {
       : a.id === selectedId
       ? "brightness-90"
       : "hover:brightness-95";
-    const border = a.id === focusedId
+    const border = a.id === focusedId 
       ? "border-l-[3px] border-l-[var(--text-primary)]/60"
       : a.id === selectedId
       ? "border-l-[3px] border-l-blue-500"
@@ -948,8 +923,8 @@ export default function AuftraegePage() {
       : isProjectInfoDeadlineDueOrLate(a) ? "border-l-[3px] border-l-red-400"
       : isPiLate(a) ? "border-l-[3px] border-l-amber-300"
       : "border-l-[3px] border-l-transparent";
-    return `group ${dim} ${border}`;
-  }, [focusedId, selectedId]);
+    return `group ${dim} ${border}`; 
+  }, [focusedId, selectedId]); 
 
   // (Sort header di-handle DataTable via onSortChange → update sortField/Dir +
   //  persist localStorage. Lihat invocation DataTable di bawah.)
@@ -1243,8 +1218,8 @@ export default function AuftraegePage() {
       if (failed.length) setError(`${failed.length} dari ${ids.length} gagal dihapus di server (masih ada di DB).`);
       else setInfoMessage(`${ids.length} order dihapus.`);
     } catch (err) { setError((err as Error).message); }
-    finally { setBulkMoving(false); }
-  }, [selectedIds]);
+    finally { setBulkMoving(false); } 
+  }, [selectedIds]); 
 
   const handleBulkDeleteWithUndo = useCallback(async (targetIds?: string[]) => {
     const ids = targetIds ?? Array.from(selectedIds);
@@ -1355,7 +1330,7 @@ export default function AuftraegePage() {
   }, []);
 
   // Clear selection + reset render cap saat ganti tab.
-  useEffect(() => { setSelectedIds(new Set()); }, [activeTab]);
+  useEffect(() => { setSelectedIds(new Set()); }, [activeTab]); 
 
   // Persist toggle "Hanya Late".
   useEffect(() => {
@@ -1365,7 +1340,7 @@ export default function AuftraegePage() {
   }, []);
   useEffect(() => {
     try { localStorage.setItem("auftraege:showLateOnly", showLateOnly ? "1" : "0"); } catch { /* ignore */ }
-  }, [showLateOnly]);
+  }, [showLateOnly]); 
 
   // Persist density tabel.
   useEffect(() => {
@@ -1376,7 +1351,7 @@ export default function AuftraegePage() {
   }, []);
   useEffect(() => {
     try { localStorage.setItem("auftraege:density", density); } catch { /* ignore */ }
-  }, [density]);
+  }, [density]); 
 
   // Column visibility: load per tab dari localStorage
   useEffect(() => {
@@ -1591,8 +1566,7 @@ export default function AuftraegePage() {
           {/* Filter (pill/dropdown ringkas) */}
           <TableFilters
             filters={filters}
-            onChange={setActiveTabFilters}
-            activeStatus={activeTab}
+            onChange={setFilters}
             bereichsOptions={allBereichs}
             formatOptions={allFormats}
             coordinatorOptions={allCoordinators}

@@ -69,7 +69,9 @@
       "Bash(rtk grep *)",
       "Bash(rtk read *)",
       "Bash(rtk git *)",
-      "Bash(rtk tsc *)"
+      "Bash(rtk tsc *)",
+      "Bash(grep -iE \"auftragSort|AuftragSlideOver|SelisihMulaiStrip|auftraege/page|auftraege\\\\\\\\\\\\\\\\page\")",
+      "Bash(grep -iE \"SelisihMulai|auftraege.page|auftraege\\\\\\\\\\\\\\\\page|AuftragSlideOver|auftragSort\")"
     ]
   },
   "prefersReducedMotion": true
