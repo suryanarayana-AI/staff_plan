@@ -865,7 +865,7 @@ export default function AuftragSlideOver({
                       const k = String(key);
                       const conf = confidence[k];
                       return (
-                        <div key={k} className={`flex flex-col gap-1 min-w-0 ${colSpanClass(type)}`}>
+                        <div key={k} className={`flex flex-col gap-1 min-w-0 ${k === "selisihMulai" ? "md:col-span-2 lg:col-span-3" : colSpanClass(type)}`}>
                           <label className="text-[11px] uppercase tracking-wide opacity-60 flex items-center gap-1.5">
                             {label}
                             {conf === "low" && (
@@ -884,7 +884,12 @@ export default function AuftragSlideOver({
                               />
                             )}
                           </label>
-                          {editing ? (
+                          {k === "selisihMulai" ? (
+                            <SelisihMulaiStrip
+                              toBali={values.datenToAsia ?? ""}
+                              startDate={values.tanggalMulai ?? ""}
+                            />
+                          ) : editing ? (
                             <FieldInput
                               field={field}
                               value={values[k] ?? ""}

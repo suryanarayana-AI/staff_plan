@@ -159,6 +159,7 @@ export default function GanttToolbar({
         </button>
       </div>
 
+
       {/* Navigation */}
       <div className="flex items-center gap-0.5 ml-1">
         <button onClick={onPrev} title="Previous period"
