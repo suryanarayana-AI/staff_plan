@@ -59,7 +59,11 @@
       "Bash(git switch *)",
       "Bash(git commit -m 'docs: tambah CONTRIBUTING.md \\(panduan kolaborasi Git/GitHub\\)' -m 'Panduan alur GitHub Flow untuk tim: branch per tugas, PR ke master, review & *)",
       "Bash(git stash *)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(rtk git *)",
+      "Bash(rtk grep *)",
+      "Bash(rtk tsc *)",
+      "Bash(grep -iE \"SelisihMulai|auftragSort|AuftragSlideOver|auftraege.page|auftraege\\\\\\\\\\\\\\\\page\")"
     ]
   }
 }
