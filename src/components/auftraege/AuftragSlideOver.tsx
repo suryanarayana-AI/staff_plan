@@ -6,7 +6,8 @@ import type { Auftrag } from "@/types";
 import InfoBadge from "./InfoBadge";
 import ComboboxInput from "./ComboboxInput";
 import MultiStaffPicker from "./MultiStaffPicker";
-import { getSelisihMulaiDays } from "@/lib/auftragSort";
+import SelisihMulaiStrip from "./SelisihMulaiStrip";
+import { businessDayDiff, getSelisihMulaiDays } from "@/lib/auftragSort";
 import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/lib/colors";
 
@@ -256,12 +257,8 @@ function dateToIso(s: string): string | null {
 }
 
 function selisihMulaiFromDates(datenToAsia: string | null | undefined, tanggalMulai: string | null | undefined): string {
-  const toBali = dateFromValue(datenToAsia);
-  const start = dateFromValue(tanggalMulai);
-  if (!toBali || !start) return "";
-  toBali.setHours(0, 0, 0, 0);
-  start.setHours(0, 0, 0, 0);
-  return String(Math.round((start.getTime() - toBali.getTime()) / 86400000));
+  const days = businessDayDiff(datenToAsia, tanggalMulai);
+  return days === null ? "" : String(days);
 }
 
 // pickUniqueColor + PROJECT_COLOR_PALETTE di-import dari @/lib/colors —
@@ -869,7 +866,7 @@ export default function AuftragSlideOver({
                       const k = String(key);
                       const conf = confidence[k];
                       return (
-                        <div key={k} className={`flex flex-col gap-1 min-w-0 ${colSpanClass(type)}`}>
+                        <div key={k} className={`flex flex-col gap-1 min-w-0 ${k === "selisihMulai" ? "md:col-span-2 lg:col-span-3" : colSpanClass(type)}`}>
                           <label className="text-[11px] uppercase tracking-wide opacity-60 flex items-center gap-1.5">
                             {label}
                             {conf === "low" && (
@@ -888,7 +885,12 @@ export default function AuftragSlideOver({
                               />
                             )}
                           </label>
-                          {editing ? (
+                          {k === "selisihMulai" ? (
+                            <SelisihMulaiStrip
+                              toBali={values.datenToAsia ?? ""}
+                              startDate={values.tanggalMulai ?? ""}
+                            />
+                          ) : editing ? (
                             <FieldInput
                               field={field}
                               value={values[k] ?? ""}

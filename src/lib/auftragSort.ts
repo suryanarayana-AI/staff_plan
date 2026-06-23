@@ -51,18 +51,42 @@ function localDateOnly(value: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-export function getSelisihMulaiDays(a: Auftrag): number | null {
-  if (!a.tanggalMulai || !a.datenToAsia) return null;
+function stepDate(date: Date, direction: 1 | -1): void {
+  date.setDate(date.getDate() + direction);
+}
 
-  const start = localDateOnly(a.tanggalMulai);
-  const toBali = localDateOnly(a.datenToAsia);
+function isWeekend(date: Date): boolean {
+  const day = date.getDay();
+  return day === 0 || day === 6;
+}
 
-  if (!start || !toBali) {
-    return null;
-  }
+/** Selisih HARI KERJA (tanpa weekend) dari startValue ke endValue, bertanda. */
+export function businessDayDiff(startValue: string | null | undefined, endValue: string | null | undefined): number | null {
+  if (!startValue || !endValue) return null;
+
+  const start = localDateOnly(startValue);
+  const end = localDateOnly(endValue);
+
+  if (!start || !end) return null;
   start.setHours(0, 0, 0, 0);
-  toBali.setHours(0, 0, 0, 0);
-  return Math.round((start.getTime() - toBali.getTime()) / 86400000);
+  end.setHours(0, 0, 0, 0);
+
+  if (start.getTime() === end.getTime()) return 0;
+
+  const direction: 1 | -1 = end.getTime() > start.getTime() ? 1 : -1;
+  const cursor = new Date(start);
+  let days = 0;
+
+  while (cursor.getTime() !== end.getTime()) {
+    stepDate(cursor, direction);
+    if (!isWeekend(cursor)) days += direction;
+  }
+
+  return days;
+}
+
+export function getSelisihMulaiDays(a: Auftrag): number | null {
+  return businessDayDiff(a.datenToAsia, a.tanggalMulai);
 }
 
 export function getSpareRegisterDays(a: Auftrag): number | null {
