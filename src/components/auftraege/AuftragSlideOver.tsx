@@ -6,6 +6,7 @@ import type { Auftrag } from "@/types";
 import InfoBadge from "./InfoBadge";
 import ComboboxInput from "./ComboboxInput";
 import MultiStaffPicker from "./MultiStaffPicker";
+import SelisihMulaiStrip from "./SelisihMulaiStrip";
 import { businessDayDiff, getSelisihMulaiDays } from "@/lib/auftragSort";
 import { SPECIALIST_OPTIONS } from "@/lib/specialistOptions";
 import { pickUniqueColor as pickUniqueColorLib, PROJECT_COLOR_PALETTE } from "@/lib/colors";
