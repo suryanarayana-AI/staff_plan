@@ -88,9 +88,12 @@ export function clampPxPerDay(v: number): number {
   return Math.max(MIN_PX_PER_DAY, Math.min(MAX_PX_PER_DAY, v));
 }
 
-/** Effective header height given the active view mode */
+/** Tinggi lane "Freie Ressourcen" (baris jam-bebas per minggu) di bawah header. */
+export const FREE_RES_LANE_HEIGHT = 30;
+
+/** Effective header height given the active view mode (termasuk lane Freie Ressourcen). */
 export function getHeaderHeight(viewMode: ViewMode): number {
-  return viewMode === "hour" ? HEADER_HEIGHT_HOUR : HEADER_HEIGHT;
+  return (viewMode === "hour" ? HEADER_HEIGHT_HOUR : HEADER_HEIGHT) + FREE_RES_LANE_HEIGHT;
 }
 
 export function getDefaultConfig(viewMode: ViewMode): GanttConfig {

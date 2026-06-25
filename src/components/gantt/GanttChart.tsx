@@ -23,6 +23,7 @@ import {
   MIN_PX_PER_DAY, MAX_PX_PER_DAY, ZOOM_FACTOR,
   LEAVE_PRESETS, WORK_DAY_START_MIN, WORK_DAY_END_MIN,
 } from "@/lib/gantt-utils";
+import { startOfWeek, addDays, format } from "date-fns";
 
 // Wheel-to-zoom sensitivity: factor = exp(-deltaY * WHEEL_ZOOM_SENSITIVITY).
 // 0.002 gives ~2% zoom per trackpad tick (deltaY≈10) and ~20% per mouse-wheel
@@ -168,6 +169,33 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
     for (const l of leaves) { if (map[l.employeeId]) map[l.employeeId].push(l); }
     return map;
   }, [filteredEmployees, leaves]);
+
+  // ── Freie Ressourcen: jam bebas PER MINGGU untuk lane di header Gantt ──────
+  // Untuk tiap minggu di rentang yang ditampilkan, hitung sel kosong (staff ×
+  // hari kerja Sen–Jum) yang TIDAK punya assignment dan TIDAK sedang cuti
+  // (PENDING/APPROVED), lalu × 8 jam. Lane di header menampilkannya sejajar
+  // dengan kolom timeline — tak perlu bandingkan tanggal.
+  const freeByWeek = useMemo(() => {
+    const map: Record<string, number> = {};
+    let wkMon = startOfWeek(config.startDate, { weekStartsOn: 1 });
+    while (wkMon <= config.endDate) {
+      const weekdayKeys = [0, 1, 2, 3, 4].map((i) => format(addDays(wkMon, i), "yyyy-MM-dd"));
+      let emptyCells = 0;
+      for (const emp of filteredEmployees) {
+        const empAssignments = assignmentsByEmployee[emp.id] || [];
+        const empLeaves = leavesByEmployee[emp.id] || [];
+        for (const dKey of weekdayKeys) {
+          const busy =
+            empAssignments.some((a) => a.startDate.slice(0, 10) <= dKey && dKey <= a.endDate.slice(0, 10)) ||
+            empLeaves.some((l) => l.status !== "REJECTED" && l.date.slice(0, 10) === dKey);
+          if (!busy) emptyCells += 1;
+        }
+      }
+      map[format(wkMon, "yyyy-MM-dd")] = emptyCells * 8;
+      wkMon = addDays(wkMon, 7);
+    }
+    return map;
+  }, [filteredEmployees, assignmentsByEmployee, leavesByEmployee, config.startDate, config.endDate]);
 
   // Layout engine TUNGGAL: lane per assignment + jumlah lane, dihitung SEKALI
   // per employee. Dipakai untuk tinggi baris DAN posisi Y bar (lihat GanttGrid)
@@ -772,7 +800,7 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
           onScroll={handleGridScroll}
         >
           <div style={{ width: totalWidth, minWidth: "100%" }}>
-            <GanttHeader config={config} />
+            <GanttHeader config={config} freeByWeek={freeByWeek} />
             <GanttGrid
               employees={filteredEmployees}
               projects={projects}
