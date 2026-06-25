@@ -40,14 +40,26 @@ function isEmpty(v: unknown): boolean {
   return s === "" || s === "-";
 }
 
-function localDateOnly(value: string): Date | null {
-  const bareIso = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+function localDateOnly(value: string | Date | null | undefined): Date | null {
+  if (value == null) return null;
+
+  // Prisma DateTime di server = objek Date (bukan string ISO seperti di client).
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime())
+      ? null
+      : new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  }
+
+  const raw = String(value).trim();
+  if (!raw) return null;
+
+  const bareIso = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (bareIso) {
     const d = new Date(Number(bareIso[1]), Number(bareIso[2]) - 1, Number(bareIso[3]));
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
-  const d = new Date(value);
+  const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
@@ -61,7 +73,7 @@ function isWeekend(date: Date): boolean {
 }
 
 /** Selisih HARI KERJA (tanpa weekend) dari startValue ke endValue, bertanda. */
-export function businessDayDiff(startValue: string | null | undefined, endValue: string | null | undefined): number | null {
+export function businessDayDiff(startValue: string | Date | null | undefined, endValue: string | Date | null | undefined): number | null {
   if (!startValue || !endValue) return null;
 
   const start = localDateOnly(startValue);

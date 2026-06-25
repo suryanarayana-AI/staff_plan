@@ -1,13 +1,30 @@
 "use client";
 
 import type { GanttConfig } from "@/types";
-import { getHeaderDates, getMonthHeaders, isToday, isWeekend, HOUR_LABELS } from "@/lib/gantt-utils";
+import { getHeaderDates, getMonthHeaders, isToday, isWeekend, HOUR_LABELS, FREE_RES_LANE_HEIGHT } from "@/lib/gantt-utils";
+import { startOfWeek, addDays, format } from "date-fns";
 
-type Props = { config: GanttConfig };
+type Props = { config: GanttConfig; freeByWeek: Record<string, number> };
 
-export default function GanttHeader({ config }: Props) {
+export default function GanttHeader({ config, freeByWeek }: Props) {
   const months = getMonthHeaders(config);
   const dates = getHeaderDates(config);
+
+  // Lane "Freie Ressourcen": kelompokkan kolom header (`dates`) per minggu (Senin).
+  // Tiap sel minggu lebarnya = jumlah kolom hari minggu itu × dayWidth, lalu
+  // dirender dengan flex yang SAMA seperti baris hari — jadi pasti menempati
+  // rentang kolom identik dan angka bisa center pas di tengah minggunya.
+  const weekCells: { key: string; cols: number; hours: number; label: string }[] = [];
+  for (const d of dates) {
+    const mon = startOfWeek(d.date, { weekStartsOn: 1 });
+    const key = format(mon, "yyyy-MM-dd");
+    const last = weekCells[weekCells.length - 1];
+    if (last && last.key === key) {
+      last.cols += 1;
+    } else {
+      weekCells.push({ key, cols: 1, hours: freeByWeek[key] ?? 0, label: `${format(mon, "dd.MM")}–${format(addDays(mon, 4), "dd.MM")}` });
+    }
+  }
   const isHour = config.viewMode === "hour";
   const hourColumnWidth = config.dayWidth / 9;
 
@@ -107,6 +124,32 @@ export default function GanttHeader({ config }: Props) {
           })}
         </div>
       )}
+
+      {/* Freie Ressourcen lane — jam bebas per minggu, flex sejajar kolom hari */}
+      <div
+        className="flex"
+        style={{ height: FREE_RES_LANE_HEIGHT, borderTop: "1px solid var(--border-subtle)", background: "var(--bg-subtle)" }}
+      >
+        {weekCells.map((w) => (
+          <div
+            key={w.key}
+            className="flex h-full items-center justify-center overflow-hidden"
+            style={{
+              width: w.cols * config.dayWidth,
+              minWidth: w.cols * config.dayWidth,
+              borderRight: "1px solid var(--border-subtle)",
+            }}
+            title={`Freie Ressourcen minggu ${w.label}: ${w.hours.toLocaleString("id-ID")} jam`}
+          >
+            <span
+              className="text-[10px] font-semibold"
+              style={{ color: w.hours > 0 ? "var(--accent)" : "var(--text-muted)" }}
+            >
+              {w.hours.toLocaleString("id-ID")} j
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

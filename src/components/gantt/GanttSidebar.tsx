@@ -1,7 +1,7 @@
 "use client";
 
 import type { Employee, LeaveWithEmployee } from "@/types";
-import { computeRowYOffsets, computeLeaveUsage, LEAVE_QUOTAS, LEAVE_COLORS } from "@/lib/gantt-utils";
+import { computeRowYOffsets, computeLeaveUsage, LEAVE_QUOTAS, LEAVE_COLORS, FREE_RES_LANE_HEIGHT } from "@/lib/gantt-utils";
 import { useMemo } from "react";
 
 const VIRTUAL_BUFFER = 4;
@@ -65,18 +65,19 @@ export default function GanttSidebar({
 
   return (
     <div style={{ height: headerHeight + totalHeight }}>
-      {/* Header spacer */}
-      <div
-        className="px-3 flex items-end"
-        style={{ height: headerHeight, background: "var(--bg-subtle)", borderBottom: "1px solid var(--border)" }}
-      >
-        <span
-          className="pb-2 text-[10px] font-semibold uppercase tracking-widest"
-          style={{ color: "var(--text-muted)" }}
-        >
-          Employee
-        </span>
-      </div>
+      {/* Header spacer — "Employee" (atas) + strip kosong (bawah) yang menjaga
+          tinggi header tetap sejajar dengan lane jam-bebas di timeline header. */}
+      <div style={{ height: headerHeight, background: "var(--bg-subtle)", borderBottom: "1px solid var(--border)" }}>
+        <div className="px-3 flex items-end" style={{ height: headerHeight - FREE_RES_LANE_HEIGHT }}>
+          <span
+            className="pb-2 text-[10px] font-semibold uppercase tracking-widest"
+            style={{ color: "var(--text-muted)" }}
+          >
+            Employee
+          </span>
+        </div>
+        <div style={{ height: FREE_RES_LANE_HEIGHT, borderTop: "1px solid var(--border-subtle)" }} />
+      </div> 
 
       <div style={{ height: totalHeight }}>
         {paddingTop > 0 && <div style={{ height: paddingTop }} />}
