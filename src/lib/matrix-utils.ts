@@ -90,7 +90,7 @@ export const COLUMN_STRUCTURE: GroupDef[] = [
   { group: "Leitungen", tag: "", headerBg: "#8E97A5", subBg: "#B9BEC8", cols: [
     { skillName: "Leitungen", subLabel: "Pipes", schwierigkeit: "**" },
   ]},
-  { group: "Fassade/Decoration", tag: "", headerBg: "#FFD966", subBg: "#FFE699", cols: [
+  { group: "Fassade/ Decoration", tag: "", headerBg: "#FFD966", subBg: "#FFE699", cols: [
     { skillName: "Fassade/Decoration", subLabel: "Complex Profiles / Shell / Morph", schwierigkeit: "**" },
   ]},
   { group: "3D Terrain / Umgebung", tag: "", headerBg: "#C9C9C9", subBg: "#DCDCDC", cols: [
