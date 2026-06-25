@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { sortByStaffNameOrder } from "@/lib/staffOrder";
 
 function parseStartDate(value: unknown): Date | null {
   if (typeof value !== "string" || !value) return null;
@@ -11,7 +12,7 @@ export async function GET() {
   const employees = await prisma.employee.findMany({
     orderBy: { order: "asc" },
   });
-  return NextResponse.json(employees);
+  return NextResponse.json(sortByStaffNameOrder(employees));
 }
 
 export async function POST(req: NextRequest) {

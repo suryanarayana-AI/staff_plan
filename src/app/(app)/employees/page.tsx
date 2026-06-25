@@ -79,6 +79,17 @@ function startDatePayload(value: string): string | null {
   return value ? `${value}T00:00:00.000Z` : null;
 }
 
+function joinDateTime(value?: string | null): number {
+  if (!value) return Number.POSITIVE_INFINITY;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
+}
+
+function compareByJoinDate(a: Employee, b: Employee): number {
+  return joinDateTime(a.startDate) - joinDateTime(b.startDate)
+    || a.name.localeCompare(b.name);
+}
+
 // ── Detail / Edit Panel ───────────────────────────────────────────────────────
 
 function DetailPanel({
@@ -325,8 +336,7 @@ export default function EmployeesPage() {
     ));
   }, [employees]);
 
-  const filtered = employees
-    .filter((e) => {
+  const filtered = employees.filter((e) => {
       const employeePosition = e.position?.trim() ?? "";
       const employeePositionValue = employeePosition ? employeePosition.toLowerCase() : POSITION_NONE;
       if (positionFilter !== POSITION_ALL && employeePositionValue !== positionFilter) return false;
@@ -336,7 +346,7 @@ export default function EmployeesPage() {
 
       return e.name.toLowerCase().includes(q) || e.position.toLowerCase().includes(q);
     })
-    .sort((a, b) => a.order - b.order);
+    .sort(compareByJoinDate);
 
   // Group by position
   const groups: { label: string; items: Employee[] }[] = groupByPosition

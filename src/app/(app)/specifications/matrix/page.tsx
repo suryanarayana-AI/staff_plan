@@ -13,6 +13,12 @@ import {
   getCellValue, parseInputValue, cycleRating, computeGroupCoverage,
   getEmployeeSkillsForRadar, getEmployeeSkillsByCols,
 } from "@/lib/matrix-utils";
+import {
+  getStaffDisplayNumber,
+  isStaffInSection,
+  STAFF_SECTION_TABS,
+  type StaffSectionId,
+} from "@/lib/staffOrder";
 
 type SidePanelMode = "skill-filter" | null;
 type DeletePointTarget = {
@@ -58,6 +64,7 @@ export default function MatrixPage() {
   const [activeYear, setActiveYear] = useState(new Date().getFullYear());
   const [viewMode, setViewMode] = useState<ViewMode>("heatmap");
   const [activeTab, setActiveTab] = useState(0);
+  const [activeStaffSection, setActiveStaffSection] = useState<StaffSectionId>("architect");
   const [searchName, setSearchName] = useState("");
   const [editingCell, setEditingCell] = useState<CellKey | null>(null);
   const [hoverRow, setHoverRow] = useState<number>(-1);
@@ -120,7 +127,7 @@ export default function MatrixPage() {
   );
 
   const filteredEmployees = useMemo(() => {
-    let list = employees;
+    let list = employees.filter((employee) => isStaffInSection(employee.name, activeStaffSection));
     if (searchName) list = list.filter((e) => e.name.toLowerCase().includes(searchName.toLowerCase()));
     if (sortConfig) {
       list = [...list].sort((a, b) => {
@@ -130,7 +137,14 @@ export default function MatrixPage() {
       });
     }
     return list;
-  }, [employees, searchName, sortConfig, skillIdMap, ratings, dirty]);
+  }, [employees, activeStaffSection, searchName, sortConfig, skillIdMap, ratings, dirty]);
+
+  const staffSectionCounts = useMemo(() => (
+    STAFF_SECTION_TABS.reduce<Record<StaffSectionId, number>>((acc, tab) => {
+      acc[tab.id] = employees.filter((employee) => isStaffInSection(employee.name, tab.id)).length;
+      return acc;
+    }, { architect: 0, "it-register": 0, admin: 0 })
+  ), [employees]);
 
   const syncEditHistoryStatus = useCallback(() => {
     setEditHistoryStatus({
@@ -613,7 +627,7 @@ export default function MatrixPage() {
             <div className="order-1 min-w-[260px]">
               <h1 className="text-base font-bold leading-5 text-primary">SPECIALIST LIST</h1>
               <p className="mt-0.5 text-[11px] leading-4 text-muted">
-                {employees.length} employees / Specialist matrix overview / Tahun Matrix {activeYear}
+                {filteredEmployees.length}/{employees.length} employees / Specialist matrix overview / Tahun Matrix {activeYear}
               </p>
             </div>
 
@@ -832,6 +846,47 @@ export default function MatrixPage() {
       </div>
 
       {error && <div className="mx-5 mt-2 rounded-lg border border-red-200 dark:border-red-800/50 bg-red-100 dark:bg-red-950/80 px-3 py-2 text-sm text-red-700 dark:text-red-300">{error}</div>}
+
+      <div
+        className="flex shrink-0 items-center gap-1 overflow-x-auto px-4 py-2"
+        style={{ borderBottom: "1px solid var(--border)", backgroundColor: "var(--bg-sidebar)" }}
+      >
+        <div
+          className="inline-flex min-w-max overflow-hidden rounded-md"
+          style={{ border: "1px solid var(--border)", background: "var(--bg-subtle)" }}
+        >
+          {STAFF_SECTION_TABS.map((tab) => {
+            const active = activeStaffSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveStaffSection(tab.id);
+                  setHoverRow(-1);
+                  setHoverCol(-1);
+                }}
+                className="flex h-8 items-center gap-2 px-3 text-[11px] font-semibold transition-colors"
+                style={active
+                  ? { background: "#2563eb", color: "#fff" }
+                  : { color: "var(--text-secondary)" }
+                }
+              >
+                <span>{tab.label}</span>
+                <span
+                  className="rounded-full px-1.5 py-0.5 text-[10px] tabular-nums"
+                  style={active
+                    ? { background: "rgba(255, 255, 255, 0.18)", color: "#fff" }
+                    : { background: "var(--bg-muted)", color: "var(--text-muted)" }
+                  }
+                >
+                  {staffSectionCounts[tab.id]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* ═══ MAIN CONTENT ═══ */}
       <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
@@ -1266,9 +1321,14 @@ function HeatmapView({
 
   const frozenDividerShadow = "8px 0 14px -12px rgba(0, 0, 0, 0.9)";
   const headerShadow = "0 10px 18px -16px rgba(0, 0, 0, 0.9)";
-  const matrixCellWidth = 64;
+  const matrixCellWidth = 76;
   const matrixCellHeight = 30;
   const frozenColumnsWidth = 42 + 130 + 90;
+  const headerTextWrapStyle = {
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
+    hyphens: "auto",
+  } as const;
 
   return (
     <table className="border-separate border-spacing-0" style={{ tableLayout: "fixed", width: frozenColumnsWidth + cols.length * matrixCellWidth }}>
@@ -1288,7 +1348,7 @@ function HeatmapView({
             Schwierigkeit
           </th>
           {cols.map((col, ci) => (
-            <th key={ci} className="px-1 py-1 text-center text-[10px] font-bold min-w-[64px]"
+            <th key={ci} className="px-1 py-1 text-center text-[10px] font-bold min-w-[76px]"
               style={{ width: matrixCellWidth, minWidth: matrixCellWidth, maxWidth: matrixCellWidth, backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
               {col.schwierigkeit}
             </th>
@@ -1307,13 +1367,13 @@ function HeatmapView({
             const coverage = computeGroupCoverage(employees, g, skillIdMap, ratings, dirty);
             return (
               <th key={gi} colSpan={g.cols.length}
-                className="px-2 py-1.5 text-center text-[10px] font-extrabold"
+                className="px-1.5 py-2 text-center text-[10px] font-extrabold leading-tight"
                 style={{
                   backgroundColor: darkenHeaderColor(g.headerBg, 0.66, 1),
                   border: "1px solid rgba(255, 255, 255, 0.14)",
                   color: "#F8FAFC",
                 }}>
-                <div>{g.group}{g.tag ? ` [${g.tag}]` : ""}</div>
+                <div style={headerTextWrapStyle}>{g.group}{g.tag ? ` [${g.tag}]` : ""}</div>
                 <div className="mt-1 h-1 w-full rounded-full bg-white/20 overflow-hidden">
                   <div className="h-full rounded-full bg-white/55 transition-all" style={{ width: `${coverage}%` }} />
                 </div>
@@ -1328,7 +1388,7 @@ function HeatmapView({
             const isSorted = sortConfig?.skillName === col.skillName;
             return (
               <th key={ci}
-                className="px-1 py-1.5 text-center text-[10px] font-bold cursor-pointer hover:brightness-95 transition-all"
+                className="px-1.5 py-2 text-center text-[10px] font-bold cursor-pointer hover:brightness-95 transition-all"
                 style={{
                   backgroundColor: darkenHeaderColor(col.subBg, 0.58, 1),
                   width: matrixCellWidth,
@@ -1339,7 +1399,7 @@ function HeatmapView({
                 }}
                 title={`${col.subLabel} — Click to sort`}
                 onClick={() => onColumnSort(col.skillName)}>
-                <div className="leading-snug whitespace-normal">{col.subLabel}</div>
+                <div className="whitespace-normal leading-tight" style={headerTextWrapStyle}>{col.subLabel}</div>
                 {isSorted && <span className="text-blue-200 text-[8px]">{sortConfig?.direction === "desc" ? " ▼" : " ▲"}</span>}
               </th>
             );
@@ -1372,7 +1432,7 @@ function HeatmapView({
               onMouseEnter={() => onHoverRow(empIdx)} onMouseLeave={() => onHoverRow(-1)}>
               <td className="sticky left-0 z-30 px-2 py-1.5 text-center text-[10px] font-medium"
                 style={{ width: 42, minWidth: 42, maxWidth: 42, height: matrixCellHeight, backgroundColor: rowBg, border: "1px solid var(--border-subtle)", color: "var(--text-muted)" }}>
-                {empIdx + 1}
+                {getStaffDisplayNumber(emp.name) ?? empIdx + 1}
               </td>
               <td className="sticky left-[42px] z-30 px-2 py-1.5 cursor-pointer group"
                 style={{ width: 130, minWidth: 130, maxWidth: 130, height: matrixCellHeight, backgroundColor: rowBg, border: "1px solid var(--border-subtle)" }}
