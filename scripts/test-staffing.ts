@@ -7,6 +7,7 @@ import { addDays, startOfDay } from "date-fns";
 import { isWeekend, clampToWeekdayBack, subtractWorkdays } from "../src/lib/workdays";
 import {
   computeDelta,
+  distributeColumns,
   placeBars,
   placeTeam,
   detectMemberCollisions,
@@ -57,10 +58,83 @@ function byId(members: { id: string; allocatedColumns: number }[]) {
   return Object.fromEntries(members.map((m) => [m.id, m.allocatedColumns]));
 }
 
+// ── SPLIT ─────────────────────────────────────────────────────────────────────
+// distributeColumns: water-fill sadar kapasitas + bobot (cap ke free runway).
+console.log("SPLIT — distributeColumns");
+
+const sumCols = (r: { allocations: { columns: number }[] }) =>
+  r.allocations.reduce((s, a) => s + a.columns, 0);
+const colsById = (r: { allocations: { id: string; columns: number }[] }) =>
+  Object.fromEntries(r.allocations.map((a) => [a.id, a.columns]));
+
+test("distributeColumns: rata saat kapasitas longgar (jumlah = budget)", () => {
+  const members = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, capacity: 100, isCoordinator: id === "a" }));
+  const r = distributeColumns(45, members);
+  assert.equal(sumCols(r), 45);
+  assert.equal(r.unplaceable, 0);
+  for (const a of r.allocations) assert.ok(a.columns === 7 || a.columns === 8, `${a.id}=${a.columns} (harus 7/8)`);
+});
+
+test("distributeColumns: di-cap ke kapasitas, sisanya ke yang longgar", () => {
+  const r = distributeColumns(20, [
+    { id: "a", capacity: 2 },
+    { id: "b", capacity: 100 },
+    { id: "c", capacity: 100 },
+  ]);
+  const f = colsById(r);
+  assert.equal(f["a"], 2, "a di-cap 2");
+  assert.equal(f["b"] + f["c"], 18, "sisanya ke b & c");
+  assert.equal(r.unplaceable, 0);
+});
+
+test("distributeColumns: kapasitas total < budget → unplaceable (tak dibuang diam2)", () => {
+  const r = distributeColumns(20, [{ id: "a", capacity: 3 }, { id: "b", capacity: 4 }]);
+  assert.equal(sumCols(r), 7);
+  assert.equal(r.unplaceable, 13);
+  assert.equal(sumCols(r) + r.unplaceable, 20, "invarian: jumlah + unplaceable = budget");
+});
+
+test("distributeColumns: bobot spec proporsional (3:1 → 30:10)", () => {
+  const r = distributeColumns(40, [
+    { id: "x", capacity: 100, weight: 3 },
+    { id: "y", capacity: 100, weight: 1 },
+  ]);
+  const f = colsById(r);
+  assert.equal(f["x"], 30);
+  assert.equal(f["y"], 10);
+});
+
+test("distributeColumns: koordinator menang saat seri", () => {
+  const r = distributeColumns(3, [
+    { id: "z", capacity: 100, isCoordinator: false },
+    { id: "k", capacity: 100, isCoordinator: true },
+  ]);
+  const f = colsById(r);
+  assert.equal(f["k"], 2, "koor dapat unit ganjil");
+  assert.equal(f["z"], 1);
+});
+
+// ── HOLIDAY ────────────────────────────────────────────────────────────────────
+// Hari libur dilewati seperti weekend: bar membentang melewati libur, jumlah
+// kolom tetap = hari KERJA (bukan kalender).
+console.log("HOLIDAY — placeBars melewati hari libur");
+
+test("placeBars: libur di tengah window digeser (start mundur 1 hari ekstra)", () => {
+  const member: StaffingMemberInput = { id: "h", employeeId: "eh", role: "SPECIALIST", allocatedColumns: 3 };
+  const noHol = placeBars(ANCHOR, [member]);
+  // Tanpa libur: end = Send-1 hari kerja, start = 2 hari kerja sebelum end.
+  const baseStart = noHol[0].start as Date;
+  const baseEnd = noHol[0].end as Date;
+  // Libur tepat 1 hari kerja sebelum end (di dalam window 3 hari).
+  const holDay = subtractWorkdays(baseEnd, 1);
+  const holidays = new Set([startOfDay(holDay).getTime()]);
+  const withHol = placeBars(ANCHOR, [member], holidays);
+  assert.equal((withHol[0].end as Date).getTime(), baseEnd.getTime(), "end tak berubah (Send-1, bukan libur)");
+  // start mundur 1 hari kerja ekstra karena hari libur tak dihitung sebagai kolom.
+  assert.equal((withHol[0].start as Date).getTime(), subtractWorkdays(baseStart, 1).getTime(), "start mundur 1 hari kerja");
+});
+
 // ── DELTA ─────────────────────────────────────────────────────────────────────
-// Catatan: "Bagi rata" kini helper client-side sederhana di StaffingSlideOver
-// (floor(budget/n) + sisa ke anggota pertama). Engine fokus PLACE + RESOLVE +
-// delta, jadi tak ada fungsi distribusi di engine untuk diuji di sini.
 console.log("DELTA — computeDelta");
 
 test("computeDelta: planned vs budget = +/-/0", () => {
