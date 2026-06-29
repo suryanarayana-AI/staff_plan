@@ -357,6 +357,19 @@ model StaffingMember {
   @@index([employeeId])
 }
 
+// ─── Hari libur (kalender) ───────────────────────
+// Hari yang dilewati saat membagi/menempatkan kolom staffing — diperlakukan
+// seperti weekend (1 kolom = 1 hari kerja, libur tidak dihitung). `date` disimpan
+// pada awal hari (00:00). Engine staffing membaca tabel ini via staffingService.
+model Holiday {
+  id        String   @id @default(cuid())
+  date      DateTime @unique
+  name      String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([date])
+}
+
 // ─── Career Levels ───────────────────────────
 
 model CareerLevel {

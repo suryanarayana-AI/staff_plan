@@ -71,7 +71,10 @@
       "Bash(cd \"/d/PROJECT/staff_plan\" && echo \"=== README ===\" && rtk read README.md && echo \"\" && echo \"=== src/app routes ===\" && find src/app -maxdepth 2 -type d | sort)",
       "Bash(rtk find *)",
       "WebFetch(domain:docs.primatime.com)",
-      "WebFetch(domain:www.primatime.com)"
+      "WebFetch(domain:www.primatime.com)",
+      "Bash(node node_modules/prisma/build/index.js db push --skip-generate)",
+      "Bash(node node_modules/prisma/build/index.js generate)",
+      "Bash(rtk npx *)"
     ]
   }
 }

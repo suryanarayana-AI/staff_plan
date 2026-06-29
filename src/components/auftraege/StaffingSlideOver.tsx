@@ -191,6 +191,22 @@ export default function StaffingSlideOver({ auftragId, title, onClose, onApplied
     setDirty(true);
   }
 
+  // Terapkan usulan distribusi engine (server-computed, per memberId). Hanya untuk
+  // anggota yang SUDAH tersimpan (punya id); anggota baru perlu Simpan dulu agar
+  // ikut dihitung kapasitasnya.
+  function applySuggestion(
+    suggestions: { memberId: string; columns: number }[] | null | undefined,
+    label: string,
+  ) {
+    if (!suggestions || suggestions.length === 0) return;
+    const byId = new Map(suggestions.map((s) => [s.memberId, s.columns]));
+    setMembers((list) =>
+      list.map((m) => (m.id && byId.has(m.id) ? { ...m, allocatedColumns: byId.get(m.id) as number } : m)),
+    );
+    setDirty(true);
+    setInfo(`${label} diterapkan ke kolom — periksa, lalu Simpan.`);
+  }
+
   // Terapkan usulan resolusi tabrakan dari engine ke angka kolom + tambah anggota.
   function applyProposal() {
     if (!proposal) return;
@@ -556,9 +572,33 @@ export default function StaffingSlideOver({ auftragId, title, onClose, onApplied
             disabled={loading || members.length === 0}
             className="px-3 py-1.5 rounded-md text-sm transition-colors disabled:opacity-50"
             style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
-            title="Bagi budget kolom RATA ke semua anggota sebagai titik awal — silakan sesuaikan manual sesuai project di kiri."
+            title="Bagi budget kolom RATA buta ke semua anggota (abaikan kapasitas) — titik awal sederhana."
           >
             ⚖ Bagi rata
+          </button>
+          <button
+            type="button"
+            onClick={() => applySuggestion(proposal?.suggestedEven, "Bagi cerdas")}
+            disabled={loading || !proposal?.suggestedEven?.length}
+            className="px-3 py-1.5 rounded-md text-sm transition-colors disabled:opacity-50"
+            style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
+            title="Bagi rata TAPI sadar kapasitas: dibatasi free runway tiap orang (minim tabrakan). Berlaku untuk anggota tersimpan."
+          >
+            ⚡ Bagi cerdas
+          </button>
+          <button
+            type="button"
+            onClick={() => applySuggestion(proposal?.suggestedSpec, "Bagi sesuai spesifikasi")}
+            disabled={loading || !proposal?.suggestedSpec?.length}
+            className="px-3 py-1.5 rounded-md text-sm transition-colors disabled:opacity-50"
+            style={{ background: "var(--bg-muted)", color: "var(--text-secondary)" }}
+            title={
+              proposal?.suggestedSpec?.length
+                ? "Bagi mengikuti jam ProjectSpec per spesialis (sadar kapasitas). Berlaku untuk anggota tersimpan."
+                : "Project belum punya ProjectSpec / requirement — tak ada acuan jam."
+            }
+          >
+            📋 Sesuai spec
           </button>
           <div className="ml-auto flex items-center gap-2">
             {dirty && <span className="text-xs text-amber-600">belum disimpan</span>}

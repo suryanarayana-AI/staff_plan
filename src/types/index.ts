@@ -189,6 +189,10 @@ export type StaffingProposal = {
   candidates: { employeeId: string; specialistType: SpecialistType }[];
   /** Sumbu waktu bersama untuk mini-timeline per baris. */
   window: { start: string; end: string } | null;
+  /** Usulan "Bagi cerdas" — rata, sadar kapasitas (free runway). */
+  suggestedEven: { memberId: string; columns: number }[];
+  /** Usulan "Bagi sesuai spesifikasi" — bobot jam ProjectSpec; null bila tak ada spec. */
+  suggestedSpec: { memberId: string; columns: number }[] | null;
   placements: {
     memberId: string;
     employeeId: string;

@@ -33,6 +33,15 @@ type Props = {
   excludeWeekends: boolean;
   onMarkWeekendsChange: (v: boolean) => void;
   onExcludeWeekendsChange: (v: boolean) => void;
+  /** Buka panel Team Staffing untuk auftrag terkait — launcher dari Planning,
+   *  termasuk project yang BELUM punya bar di Gantt. undefined = tombol disembunyikan. */
+  onPlanStaffing?: (auftragId: string, title: string) => void;
+  /** Status staffing per auftragId ("DRAFT"|"APPLIED"; absen = belum di-staffing).
+   *  Dipakai launcher: default list = yang belum APPLIED + badge jumlah pending. */
+  staffingStatusByAuftrag?: Record<string, string>;
+  /** Dipanggil saat dropdown "Plan Tim" dibuka → ambil ulang status terbaru
+   *  (mis. setelah bar dihapus, project kembali "perlu di-staffing"). */
+  onRefreshStaffingStatuses?: () => void;
 };
 
 function projectDisplayName(project: Project): string {
@@ -58,13 +67,18 @@ export default function GanttToolbar({
   employees, projects,
   markWeekends, excludeWeekends,
   onMarkWeekendsChange, onExcludeWeekendsChange,
+  onPlanStaffing, staffingStatusByAuftrag, onRefreshStaffingStatuses,
 }: Props) {
   const [weekendMenuOpen, setWeekendMenuOpen] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [planMenuOpen, setPlanMenuOpen] = useState(false);
+  const [planQuery, setPlanQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLDivElement>(null);
+  const planMenuRef = useRef<HTMLDivElement>(null);
+  const planInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!weekendMenuOpen) return;
@@ -97,9 +111,46 @@ export default function GanttToolbar({
     return () => { document.removeEventListener("mousedown", handler); document.removeEventListener("keydown", keyHandler); };
   }, [legendOpen]);
 
+  useEffect(() => {
+    if (!planMenuOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (planMenuRef.current && !planMenuRef.current.contains(e.target as Node)) setPlanMenuOpen(false);
+    };
+    const keyHandler = (e: KeyboardEvent) => { if (e.key === "Escape") setPlanMenuOpen(false); };
+    document.addEventListener("mousedown", handler);
+    document.addEventListener("keydown", keyHandler);
+    planInputRef.current?.focus();
+    return () => { document.removeEventListener("mousedown", handler); document.removeEventListener("keydown", keyHandler); };
+  }, [planMenuOpen]);
+
   const isDayView = viewMode === "day" || viewMode === "hour";
   const hasActiveFilters = !!filterEmployeeId || !!filterProjectId;
   const periodLabel = getPeriodLabel(config);
+
+  // Project yang bisa di-staffing dari Planning = planning-project ber-Auftrag.
+  const statusMap = staffingStatusByAuftrag ?? {};
+  const staffStatusOf = (p: Project) => (p.auftragId ? statusMap[p.auftragId] : undefined); // undefined=belum, DRAFT, APPLIED
+  const needsStaffing = (p: Project) => staffStatusOf(p) !== "APPLIED";
+  const staffableProjects = projects.filter((p) => p.auftragId);
+  const pendingCount = staffableProjects.filter(needsStaffing).length;
+
+  // Skala besar: default (query kosong) HANYA tampilkan yang perlu di-staffing
+  // (biasanya sedikit); mengetik → cari SEMUA project staffable. Render dibatasi.
+  const PLAN_RENDER_CAP = 50;
+  const planQ = planQuery.trim().toLowerCase();
+  const planBase = planQ ? staffableProjects : staffableProjects.filter(needsStaffing);
+  const planFiltered = planQ
+    ? planBase.filter((p) =>
+        [p.code, p.name, p.coordinator, p.planningLabel].filter(Boolean).join(" ").toLowerCase().includes(planQ))
+    : planBase;
+  const matchedProjects = planFiltered.slice(0, PLAN_RENDER_CAP);
+  const planOverflow = planFiltered.length - matchedProjects.length;
+  const selectStaffing = (p: Project) => {
+    if (!p.auftragId) return;
+    onPlanStaffing?.(p.auftragId, projectDisplayName(p));
+    setPlanMenuOpen(false);
+    setPlanQuery("");
+  };
 
   // Shared styles
   const iconBtnStyle: React.CSSProperties = {
@@ -357,6 +408,98 @@ export default function GanttToolbar({
       </div>
 
       <div className="flex-1" />
+
+      {/* Plan Tim & Distribusi Kolom — launcher dari Planning. Default = project yang
+          PERLU di-staffing (skala besar); ketik untuk cari semua. Badge = jumlah pending. */}
+      {onPlanStaffing && (
+        <div ref={planMenuRef} className="relative">
+          <button onClick={() => setPlanMenuOpen((o) => { const next = !o; if (next) onRefreshStaffingStatuses?.(); return next; })} aria-haspopup="dialog" aria-expanded={planMenuOpen}
+            className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition-colors"
+            style={planMenuOpen
+              ? { border: "1px solid #93c5fd", background: "var(--nav-active-bg)", color: "var(--nav-active-text)" }
+              : { border: "1px solid var(--border)", color: "var(--text-secondary)" }
+            }
+            onMouseEnter={e => { if (!planMenuOpen) (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+            onMouseLeave={e => { if (!planMenuOpen) (e.currentTarget as HTMLButtonElement).style.background = ""; }}
+            title={pendingCount > 0 ? `${pendingCount} project perlu di-staffing` : "Plan Tim & Distribusi Kolom"}
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 19v-2a3 3 0 013-3M20 19v-2a3 3 0 00-3-3M9 9a3 3 0 106 0 3 3 0 00-6 0z" />
+            </svg>
+            Plan Tim
+            {pendingCount > 0 && (
+              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: "#d97706" }}>
+                {pendingCount > 99 ? "99+" : pendingCount}
+              </span>
+            )}
+            <svg className={`h-3 w-3 transition-transform ${planMenuOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+            </svg>
+          </button>
+
+          {planMenuOpen && (
+            <div role="dialog" className="absolute right-0 top-full mt-1.5 z-50 w-80 rounded-xl shadow-xl overflow-hidden" style={dropdownStyle}>
+              <div className="p-2 border-b" style={dividerStyle}>
+                <input
+                  ref={planInputRef}
+                  value={planQuery}
+                  onChange={(e) => setPlanQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && matchedProjects[0]) selectStaffing(matchedProjects[0]); }}
+                  placeholder="Cari semua project…"
+                  className="w-full px-2.5 py-1.5 rounded-md text-sm outline-none focus:border-blue-500"
+                  style={{ background: "var(--input-bg)", border: "1px solid var(--border)", color: "var(--input-text)" }}
+                />
+                <div className="mt-1 px-0.5 text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  {planQ ? "Hasil pencarian semua project" : "Menampilkan yang perlu di-staffing — ketik untuk cari semua"}
+                </div>
+              </div>
+              <div className="max-h-72 overflow-y-auto py-1">
+                {matchedProjects.length === 0 ? (
+                  <div className="px-3 py-6 text-center text-xs" style={{ color: "var(--text-muted)" }}>
+                    {staffableProjects.length === 0
+                      ? "Tak ada project ber-Auftrag di Planning."
+                      : planQ
+                      ? "Tak ada yang cocok."
+                      : "🎉 Semua project sudah di-staffing."}
+                  </div>
+                ) : (
+                  matchedProjects.map((p) => {
+                    const st = p.auftragId ? statusMap[p.auftragId] : undefined;
+                    const chip = st === "APPLIED" ? { label: "✓", bg: "rgba(5,150,105,.15)", color: "#059669" }
+                      : st === "DRAFT" ? { label: "Draft", bg: "rgba(29,78,216,.12)", color: "#1d4ed8" }
+                      : { label: "Perlu", bg: "rgba(217,119,6,.15)", color: "#b45309" };
+                    return (
+                      <button key={p.id} role="menuitem" onClick={() => selectStaffing(p)}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors"
+                        onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "var(--nav-hover-bg)"; }}
+                        onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = ""; }}
+                      >
+                        <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md" style={{ background: p.color || "var(--bg-muted)", color: "#fff" }}>
+                          <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M4 19v-2a3 3 0 013-3M20 19v-2a3 3 0 00-3-3M9 9a3 3 0 106 0 3 3 0 00-6 0z" />
+                          </svg>
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-xs font-medium" style={{ color: "var(--text-primary)" }}>
+                          {projectDisplayName(p)}
+                        </span>
+                        <span className="flex-shrink-0 text-[9px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: chip.bg, color: chip.color }}>
+                          {chip.label}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+              <div className="px-3 py-1.5 border-t text-[10px]" style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}>
+                {planQ
+                  ? `${matchedProjects.length}${planOverflow > 0 ? `+${planOverflow}` : ""} dari ${staffableProjects.length} project` +
+                    (planOverflow > 0 ? " · persempit pencarian" : "")
+                  : `${pendingCount} perlu di-staffing · ketik untuk cari semua (${staffableProjects.length})`}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Add split-button */}
       <div ref={addMenuRef} className="relative flex items-stretch">

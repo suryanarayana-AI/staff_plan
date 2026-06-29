@@ -71,6 +71,9 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
   const [excludeWeekends, setExcludeWeekends] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [staffingTarget, setStaffingTarget] = useState<{ auftragId: string; title: string } | null>(null);
+  // Map auftragId → status staffing ("DRAFT"|"APPLIED"); absen = belum di-staffing.
+  // Untuk launcher "Plan Tim": default list = yang perlu di-staffing + badge pending.
+  const [staffingStatusByAuftrag, setStaffingStatusByAuftrag] = useState<Record<string, string>>({});
   const [editingAssignment, setEditingAssignment] = useState<AssignmentWithRelations | null>(null);
   const [prefilledEmployeeId, setPrefilledEmployeeId] = useState("");
   const [prefilledStartDate, setPrefilledStartDate] = useState<Date | null>(null);
@@ -106,6 +109,16 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
   useEffect(() => {
     return () => { abortRef.current?.abort(); };
   }, []);
+
+  // Muat status staffing per auftrag (untuk launcher "Plan Tim"): saat mount + tiap
+  // selesai Apply (supaya project yang baru di-staffing hilang dari default list).
+  const loadStaffingStatuses = useCallback(async () => {
+    try {
+      const r = await fetch("/api/staffing/statuses");
+      if (r.ok) setStaffingStatusByAuftrag((await r.json()).statuses ?? {});
+    } catch { /* ignore */ }
+  }, []);
+  useEffect(() => { loadStaffingStatuses(); }, [loadStaffingStatuses]);
 
   const { toasts, addToast, removeToast } = useToast();
   const { current: undoAssignments, push: pushUndo, undo, redo, canUndo, canRedo } = useUndoRedo(assignments);
@@ -771,6 +784,9 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
         filterEmployeeId={filterEmployeeId} filterProjectId={filterProjectId}
         onFilterEmployeeChange={setFilterEmployeeId} onFilterProjectChange={setFilterProjectId}
         employees={employees} projects={projects}
+        onPlanStaffing={(auftragId, title) => setStaffingTarget({ auftragId, title })}
+        staffingStatusByAuftrag={staffingStatusByAuftrag}
+        onRefreshStaffingStatuses={loadStaffingStatuses}
         markWeekends={markWeekends} excludeWeekends={excludeWeekends}
         onMarkWeekendsChange={handleMarkWeekendsChange} onExcludeWeekendsChange={handleExcludeWeekendsChange}
       />
@@ -835,11 +851,13 @@ export default function GanttChart({ employees, projects, assignments, leaves, o
           onClose={() => setStaffingTarget(null)}
           onApplied={async () => {
             // Refresh assignment di Gantt supaya bar staffing langsung muncul
-            // (tak perlu pindah halaman).
+            // (tak perlu pindah halaman) + refresh status agar project ini hilang
+            // dari default "perlu di-staffing".
             try {
               const r = await fetch(API_ASSIGNMENTS);
               if (r.ok) onAssignmentsChange(await r.json());
             } catch { /* ignore */ }
+            loadStaffingStatuses();
           }}
         />
       )}

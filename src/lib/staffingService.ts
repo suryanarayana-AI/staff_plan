@@ -5,10 +5,12 @@
 // ada di sini. Jalur "apply" dibungkus prisma.$transaction (atomik).
 
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { startOfDay, endOfDay } from "date-fns";
 import {
   resolveCollisions,
   placeTeam,
   computeDelta,
+  distributeColumns,
   freeRunwayFromAnchor,
   memberAnchorEnd,
   type StaffingMemberInput,
@@ -24,6 +26,8 @@ type Db = PrismaClient | Prisma.TransactionClient;
 
 const FULL_DAY_START = 480; // 08:00
 const FULL_DAY_END = 1020; // 17:00
+/** Jam kerja per kolom (1 kolom = 1 hari kerja). Selaras Collum = Hours ÷ 8. */
+const HOURS_PER_COLUMN = 8;
 
 const SPECIALIST_TYPES: SpecialistType[] = [
   "ATAP", "FENSTER", "UMGEBUNG", "TANGGA", "STAHL", "PIPA", "LANTAI", "GENERAL",
@@ -36,11 +40,14 @@ function specialistTypeOf(s: string): SpecialistType | undefined {
   return SPECIALIST_TYPES.includes(s as SpecialistType) ? (s as SpecialistType) : undefined;
 }
 
-/** v1: cuti FULL-day (menutup 08:00–17:00) memblokir kolom; cuti sebagian tidak.
- *  PENDING & APPROVED dihitung; REJECTED tidak (konsisten computeLeaveUsage). */
+/** v2: cuti yang MENYENTUH jam kerja (08:00–17:00) — penuh ATAU sebagian —
+ *  memblokir kolom hari itu, karena 1 kolom = 1 hari kerja PENUH (orang dengan
+ *  urusan di tengah hari tak bisa mengambil project-day utuh). PENDING & APPROVED
+ *  dihitung; REJECTED tidak (konsisten computeLeaveUsage). */
 function leaveBlocksWorkday(l: { startMinute: number; endMinute: number; status: string }): boolean {
   if (l.status === "REJECTED") return false;
-  return l.startMinute <= FULL_DAY_START && l.endMinute >= FULL_DAY_END;
+  // Overlap dengan window kerja: mulai sebelum kerja usai && selesai setelah kerja mulai.
+  return l.startMinute < FULL_DAY_END && l.endMinute > FULL_DAY_START;
 }
 
 /** Occupancy per employee = Assignment lain + cuti full-day (non-rejected).
@@ -102,9 +109,43 @@ export async function buildCandidatePool(
   });
 }
 
+/** Hari libur dalam rentang [from..to] sebagai Set timestamp startOfDay — dilewati
+ *  engine seperti weekend (1 kolom = 1 hari kerja). */
+export async function loadHolidays(db: Db, from: Date, to: Date): Promise<Set<number>> {
+  const lo = from.getTime() <= to.getTime() ? from : to;
+  const hi = from.getTime() <= to.getTime() ? to : from;
+  const rows = await db.holiday.findMany({
+    where: { date: { gte: startOfDay(lo), lte: endOfDay(hi) } },
+    select: { date: true },
+  });
+  return new Set(rows.map((r) => startOfDay(r.date).getTime()));
+}
+
+/** Kebutuhan kolom per tipe specialist dari ProjectSpec auftrag (jam ÷ 8, dibulatkan
+ *  ke atas). null bila tak ada project/spec/requirement — caller fallback ke rata. */
+export async function loadSpecColumnsByType(
+  db: Db,
+  linkedProjectId: string | null,
+): Promise<Map<SpecialistType, number> | null> {
+  if (!linkedProjectId) return null;
+  const spec = await db.projectSpec.findUnique({
+    where: { projectId: linkedProjectId },
+    include: { requirements: { include: { skill: true } } },
+  });
+  if (!spec || spec.requirements.length === 0) return null;
+  const map = new Map<SpecialistType, number>();
+  for (const r of spec.requirements) {
+    const type = (SKILLNAME_TO_SPECIALIST[r.skill.name] as SpecialistType) ?? "GENERAL";
+    const cols = Math.ceil(Math.max(0, r.hours) / HOURS_PER_COLUMN);
+    if (cols > 0) map.set(type, (map.get(type) ?? 0) + cols);
+  }
+  return map.size > 0 ? map : null;
+}
+
 export interface LoadedStaffing {
   id: string;
   auftragId: string;
+  linkedProjectId: string | null;
   status: string;
   budget: number;
   anchorDate: Date | null;
@@ -136,6 +177,7 @@ export async function loadStaffing(db: Db, staffingId: string): Promise<LoadedSt
   return {
     id: s.id,
     auftragId: s.auftragId,
+    linkedProjectId: s.auftrag.linkedProjectId ?? null,
     status: s.status,
     budget: s.collumBudget,
     anchorDate,
@@ -153,6 +195,11 @@ export interface StaffingProposal {
   candidates: { employeeId: string; specialistType: SpecialistType }[];
   /** Sumbu waktu bersama untuk mini-timeline per baris (null bila anchor kosong). */
   window: { start: string; end: string } | null;
+  /** Usulan distribusi "Bagi cerdas" — rata tapi sadar kapasitas (free runway). */
+  suggestedEven: { memberId: string; columns: number }[];
+  /** Usulan distribusi "Bagi sesuai spesifikasi" — bobot dari jam ProjectSpec.
+   *  null bila project belum punya ProjectSpec/requirement. */
+  suggestedSpec: { memberId: string; columns: number }[] | null;
   placements: {
     memberId: string;
     employeeId: string;
@@ -186,7 +233,8 @@ export async function proposeStaffing(
   const candidatePool = opts?.candidatePool ?? (await buildCandidatePool(db, memberEmpIds));
   if (!loaded.anchorDate) {
     return {
-      delta: 0, unresolvedColumns: 0, spills: [], addedMembers: [], candidates: candidatePool, window: null, placements: [],
+      delta: 0, unresolvedColumns: 0, spills: [], addedMembers: [], candidates: candidatePool,
+      window: null, suggestedEven: [], suggestedSpec: null, placements: [],
       warnings: ["Tanggal Send (datenFromAsia) & To Customer kosong — set tanggal dulu."],
     };
   }
@@ -196,6 +244,8 @@ export async function proposeStaffing(
     { excludeStaffingMemberIds: loaded.members.map((m) => m.id) },
   );
   const anchor = loaded.anchorDate as Date;
+  const holidays = await loadHolidays(db, loaded.spanStart, anchor);
+  const specColsByType = await loadSpecColumnsByType(db, loaded.linkedProjectId);
   const res = resolveCollisions({
     budget: loaded.budget,
     anchorDate: anchor,
@@ -203,6 +253,7 @@ export async function proposeStaffing(
     members: loaded.members,
     busyByEmployee: busy,
     candidatePool,
+    holidays,
   });
 
   // Sumbu waktu bersama untuk mini-timeline: [windowStart .. Send].
@@ -218,7 +269,45 @@ export async function proposeStaffing(
       .filter((x) => x.e >= x.s)
       .map((x) => ({ start: new Date(x.s).toISOString(), end: new Date(x.e).toISOString() }));
   const freeColsOf = (memberId: string, emp: string) =>
-    freeRunwayFromAnchor(memberAnchorEnd(anchor, coordById.get(memberId) ?? false), loaded.spanStart, busy[emp] ?? []);
+    freeRunwayFromAnchor(memberAnchorEnd(anchor, coordById.get(memberId) ?? false, holidays), loaded.spanStart, busy[emp] ?? [], holidays);
+
+  // ── Usulan distribusi (titik-awal sadar-kapasitas) ──
+  // Kapasitas tiap anggota = free runway (sudah sadar libur & occupancy).
+  const capOf = (m: StaffingMemberInput) => freeColsOf(m.id, m.employeeId);
+
+  // A — "Bagi cerdas": rata tapi di-cap ke kapasitas tiap orang.
+  const suggestedEven = distributeColumns(
+    loaded.budget,
+    loaded.members.map((m) => ({ id: m.id, capacity: capOf(m), weight: 1, isCoordinator: !!m.isCoordinator })),
+  ).allocations.map((a) => ({ memberId: a.id, columns: a.columns }));
+
+  // B — "Bagi sesuai spesifikasi": bobot = jam ProjectSpec per tipe (dibagi rata
+  // antar anggota tipe sama); koordinator & anggota tanpa demand dapat baseline.
+  let suggestedSpec: { memberId: string; columns: number }[] | null = null;
+  if (specColsByType && specColsByType.size > 0) {
+    const countByType = new Map<SpecialistType, number>();
+    for (const m of loaded.members) {
+      const t = m.specialistType;
+      if (t && specColsByType.has(t)) countByType.set(t, (countByType.get(t) ?? 0) + 1);
+    }
+    const demandWeightOf = (m: StaffingMemberInput): number => {
+      const t = m.specialistType;
+      if (t && specColsByType.has(t) && (countByType.get(t) ?? 0) > 0) {
+        return (specColsByType.get(t) as number) / (countByType.get(t) as number);
+      }
+      return 0;
+    };
+    const positives = loaded.members.map(demandWeightOf).filter((w) => w > 0);
+    const avgDemand = positives.length ? positives.reduce((s, x) => s + x, 0) / positives.length : 1;
+    suggestedSpec = distributeColumns(
+      loaded.budget,
+      loaded.members.map((m) => {
+        const dw = demandWeightOf(m);
+        const weight = dw > 0 ? dw : m.isCoordinator ? Math.max(1, avgDemand) : Math.max(0.5, avgDemand * 0.5);
+        return { id: m.id, capacity: capOf(m), weight, isCoordinator: !!m.isCoordinator };
+      }),
+    ).allocations.map((a) => ({ memberId: a.id, columns: a.columns }));
+  }
 
   return {
     delta: res.delta,
@@ -227,6 +316,8 @@ export async function proposeStaffing(
     addedMembers: res.addedMembers,
     candidates: candidatePool,
     window: { start: windowStart.toISOString(), end: sendEnd.toISOString() },
+    suggestedEven,
+    suggestedSpec,
     placements: res.placements.map((p) => ({
       memberId: p.memberId,
       employeeId: p.employeeId,
@@ -287,7 +378,8 @@ export async function applyStaffing(
     loaded.members.map((m) => m.employeeId),
     { excludeStaffingMemberIds: memberIds },
   );
-  const placements = placeTeam(loaded.anchorDate, loaded.spanStart, loaded.members, busy);
+  const holidays = await loadHolidays(prisma, loaded.spanStart, loaded.anchorDate);
+  const placements = placeTeam(loaded.anchorDate, loaded.spanStart, loaded.members, busy, holidays);
 
   let unresolved = 0;
   for (const p of placements) unresolved += Math.max(0, p.allocatedColumns - p.placedColumns);
